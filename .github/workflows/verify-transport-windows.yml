@@ -12,7 +12,7 @@ permissions:
 jobs:
   portable-windows:
     name: Build candidat + test portable
-    if: github.head_ref == 'fix/reliable-transport-and-smooth-volume'
+    if: github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order'
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
@@ -103,7 +103,7 @@ jobs:
           }
           $report = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
           $report | ConvertTo-Json | Write-Host
-          if ($report.bridgeReady -ne $true -or $report.portable -ne $true -or $report.menuClicksPass -ne $true -or $report.settingsPass -ne $true -or $report.miniPlayerPass -ne $true) {
+          if ($report.taskbarOrderReady -ne $true -or $report.bridgeReady -ne $true -or $report.portable -ne $true -or $report.menuClicksPass -ne $true -or $report.settingsPass -ne $true -or $report.miniPlayerPass -ne $true) {
             $trace = "$marker.trace"
             if (Test-Path -LiteralPath $trace) {
               Write-Host 'Trace de demarrage :'

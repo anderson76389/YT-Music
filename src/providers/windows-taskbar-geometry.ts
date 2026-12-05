@@ -1,5 +1,13 @@
 type Rect = { x: number; y: number; width: number; height: number };
 
+// A transparent or restored borderless window can fill the work area
+// without carrying the native maximized flag. Allow for DIP rounding.
+export function coversWorkArea(window: Rect, area: Rect): boolean {
+  return window.x <= area.x + 1 && window.y <= area.y + 1 &&
+    window.x + window.width >= area.x + area.width - 1 &&
+    window.y + window.height >= area.y + area.height - 1;
+}
+
 /** Windows auto-hide work areas typically end at, or within a few DIP
  * of, the physical display edge. Don't touch a normal visible taskbar. */
 export function taskbarRevealShape(window: Rect, display: Rect, workArea: Rect): Rect[] {

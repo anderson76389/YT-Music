@@ -274,9 +274,9 @@ ytmusic-app-layout#layout:not([player-visible]):not([player-page-open]):not([pla
 /* Native history: skip layout/painting for distant day groups, with an
  * intrinsic fallback that becomes the measured size after first layout.
  * The native continuation and focused/hovered groups retain normal layout. */
-html[data-ytmd-history-page] [data-ytmd-history-shelf]:not(:focus-within):not(:hover):not(:has(ytmusic-continuation-item-renderer)) {
+html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-item-renderer:not(:focus-within):not(:hover) {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 320px;
+  contain-intrinsic-block-size: auto 56px;
 }
 
 /* Expanded music videos: the control bar is an invisible hit area until

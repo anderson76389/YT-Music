@@ -8,13 +8,14 @@ import { taskbarRevealShape } from './windows-taskbar-geometry';
 export function setupWindowsTaskbarEdge(win: BrowserWindow): void {
   if (process.platform !== 'win32') return;
   let previous = '';
+  let htmlFullscreen = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const update = () => {
     timer = undefined;
     if (win.isDestroyed()) return;
     const bounds = win.getBounds();
     const display = screen.getDisplayMatching(bounds);
-    const shape = win.isMaximized() && !win.isFullScreen() && !win.webContents.isDestroyed() &&
+    const shape = win.isMaximized() && !win.isFullScreen() && !htmlFullscreen && !win.webContents.isDestroyed() &&
       !win.webContents.isCrashed()
       ? taskbarRevealShape(bounds, display.bounds, display.workArea)
       : [];
@@ -31,9 +32,23 @@ export function setupWindowsTaskbarEdge(win: BrowserWindow): void {
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(update, 50);
   };
-  for (const event of ['maximize', 'unmaximize', 'resize', 'move', 'restore', 'show', 'enter-full-screen', 'leave-full-screen', 'enter-html-full-screen', 'leave-html-full-screen'] as const) {
-    win.on(event, schedule);
-  }
+  // Electron's typed emitter uses overloads for each individual event.
+  win.on('maximize', schedule);
+  win.on('unmaximize', schedule);
+  win.on('resize', schedule);
+  win.on('move', schedule);
+  win.on('restore', schedule);
+  win.on('show', schedule);
+  win.on('enter-full-screen', schedule);
+  win.on('leave-full-screen', schedule);
+  win.webContents.on('enter-html-full-screen', () => {
+    htmlFullscreen = true;
+    schedule();
+  });
+  win.webContents.on('leave-html-full-screen', () => {
+    htmlFullscreen = false;
+    schedule();
+  });
   screen.on('display-metrics-changed', schedule);
   screen.on('display-added', schedule);
   screen.on('display-removed', schedule);

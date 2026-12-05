@@ -10,10 +10,15 @@ export function isVisualPlayback(doc: Document, api: MusicPlayer): boolean {
   if (!video || video.videoWidth === 0) return false;
   const player = doc.querySelector('ytmusic-player');
   const songVideo = doc.querySelector<HTMLElement>('#song-video');
-  if (player?.getAttribute('playback-mode') === 'ATV_PREFERRED' ||
-      doc.body?.classList.contains('video-toggle-force-hide')) return false;
-  if (songVideo && doc.defaultView?.getComputedStyle(songVideo).display === 'none') return false;
-  return true;
+  if (doc.body?.classList.contains('video-toggle-force-hide')) return false;
+  // The custom video-toggle plugin may keep ATV_PREFERRED for layout even
+  // while a real clip is shown. Trust its actual displayed video container.
+  if (songVideo) {
+    const style = doc.defaultView?.getComputedStyle(songVideo);
+    if (songVideo.hidden || style?.display === 'none' || style?.visibility === 'hidden') return false;
+    if (doc.body?.classList.contains('video-toggle-custom-mode')) return true;
+  }
+  return player?.getAttribute('playback-mode') !== 'ATV_PREFERRED';
 }
 
 /** One event-driven controller, with a bounded retry for newly loaded streams. */
@@ -96,6 +101,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
     } catch {
       // The native player can replace its media/API during a navigation.
       // Keep playback untouched and try again on the next native event.
+      layout?.removeAttribute('data-ytmd-expanded-video');
     }
   };
 

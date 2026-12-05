@@ -24,8 +24,13 @@ export function formatHistoryDate(label: string, now = new Date(), datetime?: st
   if (normalized === 'hier' || normalized === 'yesterday') return 'Hier';
 
   let date: Date | undefined;
-  const iso = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/.exec(datetime ?? normalized);
+  const rawDate = datetime ?? normalized;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(rawDate);
   if (iso) date = localDate(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  if (!date && /^\d{4}-\d{2}-\d{2}T/i.test(rawDate)) {
+    const timestamp = new Date(rawDate);
+    if (Number.isFinite(timestamp.getTime())) date = localDate(timestamp.getFullYear(), timestamp.getMonth(), timestamp.getDate());
+  }
   const days = /^(?:il y a (\d+) jours?|([0-9]+) days? ago)$/.exec(normalized);
   if (!date && days) {
     const n = Number(days[1] ?? days[2]);

@@ -7,13 +7,21 @@ const HEADER = '#header #title, #title.ytmusic-shelf-renderer, #title.ytmusic-pl
 export function polishHistoryShelf(shelf: Element, now = new Date()): void {
   const header = shelf.querySelector<HTMLElement>(HEADER);
   if (!header) return;
-  const time = header.querySelector('time[datetime]');
+  const time = header.matches('time[datetime]') ? header : header.querySelector('time[datetime]');
   const label = time ?? header;
   const original = label.textContent?.trim() ?? '';
-  // Only modify a plain heading, never remove native buttons or links.
-  if (!label.childElementCount) {
-    const formatted = formatHistoryDate(original, now, time?.getAttribute('datetime') ?? undefined);
-    if (formatted && formatted !== original) label.textContent = formatted;
+  // YouTube often nests the text inside a span. Replace only a single text
+  // node, preserving custom elements, links, event handlers and markup.
+  const textNodes: Node[] = [];
+  const walk = (node: Node) => {
+    if (node.nodeType === 3 && node.textContent?.trim()) textNodes.push(node);
+    else node.childNodes.forEach(walk);
+  };
+  if (!label.matches('a, button') && !label.querySelector('a, button, [role="button"]')) {
+    walk(label);
+    const datetime = time?.getAttribute('datetime') ?? header.getAttribute('data-date') ?? undefined;
+    const formatted = formatHistoryDate(original, now, datetime);
+    if (formatted && formatted !== original && textNodes.length === 1) textNodes[0].nodeValue = formatted;
   }
   // Offscreen groups can skip paint/layout; leave native continuation
   // items and the focused group to YouTube's own layout machinery.
@@ -47,7 +55,8 @@ export function setupHistoryPolish(doc: Document = document): () => void {
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       // Ignore ordinary row/thumbnail updates and process added headings/groups.
-      if (record.target instanceof Element && record.target.closest(HEADER)) collect(record.target);
+      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      if (target?.closest(HEADER)) collect(target);
       for (const node of record.addedNodes) {
         if (node instanceof Element && (node.matches(SHELVES) || node.querySelector(SHELVES) ||
             node.matches(HEADER) || node.querySelector(HEADER))) collect(node);
@@ -79,7 +88,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       pending.clear();
       root = next;
       collect(root);
-      observer.observe(root, { childList: true, subtree: true });
+      observer.observe(root, { childList: true, subtree: true, characterData: true });
       schedule();
     }
   };

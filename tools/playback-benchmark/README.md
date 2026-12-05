@@ -1,0 +1,10 @@
+# Banc de validation lecture v3.12.160
+Le workflow telecharge l'installateur exact publie, compare le SHA256 GitHub, l'installe sur une VM Windows jetable et lance le vrai executable. Le port CDP est local, uniquement pour le processus de test. Aucune option de debogage n'est ajoutee a l'application distribuee.
+
+Les pistes sonores sont generees localement (AAC si ffmpeg est present, sinon WAV PCM), aucune musique commerciale ou compte Google. La page locale reproduit le contrat DOM/API dont le renderer a besoin. Les commandes, IPC, plugins par defaut, mini-lecteur, decodage et graphe WebAudio sont ceux du binaire. Les donnees de profil sont isolees. L'analyseur lit le signal avant la sortie materielle. Ce n'est pas une validation des flux reseau de YouTube Music, ni une ecoute humaine.
+
+Scenarios paralleles : rapide (lecture, 20 changements, defilement, pause/reprise, volume, mini-lecteur, arriere-plan) ; endurance (deux periodes de cinq minutes, 30 changements, mini-lecteur). Les mesures par phase indiquent CPU total machine, working set cumule et memoire privee engagee ; les pages partagees peuvent etre comptees plusieurs fois. Les nouveaux PID peuvent sous-estimer un intervalle CPU. Les chiffres du runner ne prejugent pas du PC utilisateur. Pas de mesure fiable GPU physique, VRAM, consommation electrique, ni preuve d'absence de fuite sur 12 h.
+
+Aucun changement des sources de production ou publication. Les rapports JSON/CSV et journaux sont conserves par GitHub Actions, meme si un test echoue.
+
+Suite aux premiers rapports : les mesures CPU etaient nulles sur presque toutes les phases, ce qui ne permet pas de conclure a une consommation nulle. Le banc enregistre maintenant les ticks cumules TotalProcessorTime et un compteur CIM Windows independant, ainsi que le nombre de PID apparies. Il invalide une mesure sans variation sous charge. Le retour depuis la minimisation est verifie via le handle natif Windows (l'API CDP Browser.getWindowForTarget n'est pas disponible dans Electron).

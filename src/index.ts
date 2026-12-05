@@ -48,6 +48,7 @@ import {
 } from '@/providers/protocol-handler';
 import { setupSongInfo } from '@/providers/song-info';
 import { setupWindowsThumbnailControls } from '@/providers/windows-thumbnail-controls';
+import { setupWindowsTaskbarOrder } from '@/providers/windows-taskbar-order';
 import { setupWindowsTaskbarEdge } from '@/providers/windows-taskbar-edge';
 import { openMiniPlayer, setupMiniPlayer } from '@/providers/mini-player';
 import { setUpTray } from '@/tray';
@@ -621,6 +622,8 @@ async function createMainWindow() {
   };
 
   const win = new BrowserWindow(electronWindowSettings);
+  const taskbarOrderReady = is.windows() && app.isPackaged
+    ? await setupWindowsTaskbarOrder(win) : true;
   if (is.windows() && useInlineMenu) setupWindowsTaskbarEdge(win);
   traceStartup('window-created', String(win.id));
   if (smokeOutputPath) {
@@ -991,6 +994,7 @@ async function createMainWindow() {
           fs.writeFileSync(smokeMarker, JSON.stringify({
             ...result,
             miniPlayerPass,
+            taskbarOrderReady,
             portable: Boolean(process.env.PORTABLE_EXECUTABLE_FILE),
             windowCreated: true,
           }));

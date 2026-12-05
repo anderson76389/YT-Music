@@ -1,3 +1,4 @@
+afterPack: ./tools/build-taskbar-helper.cjs
 appId: "com.github.anderson76389.yt-music"
 productName: "YT Music"
 files:

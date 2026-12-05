@@ -26,7 +26,7 @@ import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
 import { rememberAudioSession } from './providers/audio-session';
 import { getThumbnailPlayingState } from './providers/windows-thumbnail-state';
-import { currentTransportApi, navigateTrack, readTransportVolume, setTransportVolume } from './providers/transport-controls';
+import { currentTransportApi, navigateTrack, setTransportVolume } from './providers/transport-controls';
 
 import type { MusicPlayer } from '@/types/music-player';
 import type { MusicPlayerAppElement } from '@/types/music-player-app-element';
@@ -294,23 +294,21 @@ async function onApiLoaded() {
   );
 
   const video = document.querySelector('video')!;
-  let previousMiniState: string | undefined;
+  let previousMiniState: boolean | undefined;
   const reportMiniState = (force = false) => {
     if (!api) return;
     try {
       const playing = getThumbnailPlayingState(api.getPlayerState(), video.paused, video.ended);
-      const { volume, muted } = readTransportVolume(document);
-      const state = `${playing}:${volume}:${muted}`;
-      if (!force && previousMiniState === state) return;
-      previousMiniState = state;
-      window.ipcRenderer.send('ytmd:mini-player-state', playing, volume, muted);
+      if (!force && previousMiniState === playing) return;
+      previousMiniState = playing;
+      window.ipcRenderer.send('ytmd:mini-player-state', playing);
     } catch {
       // The native player may be replacing its media.
     }
   };
   window.ipcRenderer.on('ytmd:mini-request-state', () => reportMiniState(true));
   const onMiniMediaEvent = () => reportMiniState();
-  for (const name of ['playing', 'pause', 'ended', 'volumechange', 'loadedmetadata']) {
+  for (const name of ['playing', 'pause', 'ended', 'loadedmetadata']) {
     document.addEventListener(name, onMiniMediaEvent, { capture: true, passive: true });
   }
   api?.addEventListener('onStateChange', onMiniMediaEvent);

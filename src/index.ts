@@ -949,7 +949,7 @@ async function createMainWindow() {
                   if (mini.webContents.getURL().startsWith('file:') && !mini.webContents.isLoading()) {
                     const probe = await mini.webContents.executeJavaScript(
                       `({ bridge: Boolean(window.miniPlayer?.command && window.miniPlayer?.onState),
-                        controls: Boolean(document.querySelector('#volume[type="range"]') &&
+                        controls: Boolean(!document.querySelector('input[type="range"]') &&
                         document.querySelector('#previous') && document.querySelector('#play') &&
                         document.querySelector('#next') && document.querySelector('#close')),
                         ready: document.documentElement.dataset.miniReady === 'true',
@@ -966,17 +966,17 @@ async function createMainWindow() {
                 }
                 if (miniPlayerPass) {
                   await win.webContents.executeJavaScript(
-                    "window.ipcRenderer.send('ytmd:mini-player-state', true, 65, false); true", true);
-                  let volumePass = false;
+                    "window.ipcRenderer.send('ytmd:mini-player-state', true); true", true);
+                  let playingPass = false;
                   for (let attempt = 0; attempt < 30 && !mini.isDestroyed(); attempt++) {
-                    volumePass = await mini.webContents.executeJavaScript(
-                      "document.querySelector('#volume').value === '65' && !document.querySelector('#volume').disabled", true,
+                    playingPass = await mini.webContents.executeJavaScript(
+                      "document.querySelector('#play').getAttribute('aria-label') === 'Pause'", true,
                     ) === true;
-                    if (volumePass) break;
+                    if (playingPass) break;
                     await new Promise((resolve) => setTimeout(resolve, 100));
                   }
-                  traceStartup('mini-volume-state', String(volumePass));
-                  miniPlayerPass = volumePass;
+                  traceStartup('mini-playing-state', String(playingPass));
+                  miniPlayerPass = playingPass;
                   await mini.webContents.executeJavaScript("document.querySelector('#close').click(); true", true).catch(() => {});
                   for (let attempt = 0; attempt < 20 && !mini.isDestroyed(); attempt++) {
                     await new Promise((resolve) => setTimeout(resolve, 100));

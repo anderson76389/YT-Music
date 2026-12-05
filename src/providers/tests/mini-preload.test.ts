@@ -36,7 +36,7 @@ test('the standalone mini preload only requires electron and forwards allowed co
   const api = bridge!;
   const states: unknown[] = [];
   api.onState((state) => states.push(state));
-  stateListener?.({}, { volume: 65 });
+  stateListener?.({}, { playing: true });
   api.command('volume', 150);
   api.command('volume', NaN);
   api.command('play');
@@ -44,10 +44,9 @@ test('the standalone mini preload only requires electron and forwards allowed co
   api.command('next');
   api.command('close');
   api.command('unknown');
-  expect(states).toEqual([{ volume: 65 }]);
+  expect(states).toEqual([{ playing: true }]);
   expect(sent).toEqual([
     ['ytmd:mini-command', 'ready'],
-    ['ytmd:mini-command', 'volume', 100],
     ['ytmd:mini-command', 'play'],
     ['ytmd:mini-command', 'previous'],
     ['ytmd:mini-command', 'next'],

@@ -149,10 +149,8 @@ try{
   check('ouverture mini-lecteur par commande native',await clickMenu('ytmd-mini-player')===true);
   let mini;for(let i=0;i<80&&!mini;i++){mini=context.pages().find(p=>p!==page&&p.url().includes('mini-player.html'));if(!mini)await sleep(125);}
   assert(mini,'Mini-player missing');
-  await mini.waitForFunction(()=>document.documentElement.dataset.miniReady==='true'&&!document.querySelector('#volume').disabled);
-  await mini.locator('#volume').evaluate(el=>{el.value='37';el.dispatchEvent(new Event('input',{bubbles:true}));});
-  await page.waitForFunction(()=>window.bench.snapshot().volume===37);
-  check('volume mini-lecteur synchronise',true);
+  await mini.waitForFunction(()=>document.documentElement.dataset.miniReady==='true' );
+  check('trois commandes de lecture',await mini.locator('.controls button').count()===3);
   await page.evaluate(()=>window.bench.expectPlaying(false));await mini.locator('#play').click();
   await page.waitForFunction(()=>window.bench.snapshot().paused);
   const paused=await snapshot();await sleep(1000);check('pause reelle',Math.abs((await snapshot()).position-paused.position)<.05);
@@ -175,14 +173,6 @@ try{
   await mini.locator('#previous').click();
   await waitReady(fallback.serial+2);
   check('deux fleches via API de secours',true);
-  const sliderBounds=await mini.locator('#volume').boundingBox();
-  check('curseur blanc avec zone de glissement',sliderBounds.height>=24&&sliderBounds.width>=100);
-  await mini.mouse.move(sliderBounds.x+sliderBounds.width*.37,sliderBounds.y+sliderBounds.height/2);
-  await mini.mouse.down();
-  await mini.mouse.move(sliderBounds.x+sliderBounds.width*.72,sliderBounds.y+sliderBounds.height/2,{steps:10});
-  await mini.mouse.up();
-  await page.waitForFunction(()=>window.bench.snapshot().volume>=65&&window.bench.snapshot().volume<=79);
-  check('vrai glissement du volume',true);
   await playingFor('audio_mini_player',15000);
   await mini.locator('#close').click();await sleep(500);
   phase('minimized');

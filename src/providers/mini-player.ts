@@ -1,24 +1,15 @@
 import MiniPlayerHtml from '@assets/mini-player.html?asset';
 import MiniPlayerPreload from '@assets/mini-player-preload.cjs?asset';
-import { BrowserWindow, ipcMain, screen } from 'electron';
+import { BrowserWindow, ipcMain } from 'electron';
 
 import { getSongControls } from './song-controls';
 import { registerCallback, SongInfoEvent } from './song-info';
-import { normalizeMiniVolume, type MiniPlayerState } from './mini-player-state';
+import type { MiniPlayerState } from './mini-player-state';
 
-const openers = new WeakMap<BrowserWindow, (nearTaskbar?: boolean) => BrowserWindow>();
+const openers = new WeakMap<BrowserWindow, () => BrowserWindow>();
 
-export function openMiniPlayer(main: BrowserWindow, nearTaskbar = false): BrowserWindow | undefined {
-  return openers.get(main)?.(nearTaskbar);
-}
-
-function placeNearTaskbar(window: BrowserWindow): void {
-  const cursor = screen.getCursorScreenPoint();
-  const { workArea: area } = screen.getDisplayNearestPoint(cursor);
-  const [width, height] = window.getSize();
-  const x = Math.max(area.x, Math.min(area.x + area.width - width, cursor.x - Math.round(width / 2)));
-  const y = Math.max(area.y, Math.min(area.y + area.height - height - 8, cursor.y - height - 8));
-  window.setPosition(Math.round(x), Math.round(y));
+export function openMiniPlayer(main: BrowserWindow): BrowserWindow | undefined {
+  return openers.get(main)?.();
 }
 
 export function setupMiniPlayer(main: BrowserWindow): void {
@@ -27,7 +18,7 @@ export function setupMiniPlayer(main: BrowserWindow): void {
   let artwork: Electron.NativeImage | null = null;
   let artworkDirty = false;
   const state: MiniPlayerState = {
-    title: '', artist: '', cover: '', playing: false, volume: null, muted: false,
+    title: '', artist: '', cover: '', playing: false,
   };
   let previousState: MiniPlayerState | undefined;
   const publish = () => {
@@ -38,15 +29,13 @@ export function setupMiniPlayer(main: BrowserWindow): void {
         artworkDirty = false;
       }
       // Avoid serializing the same base64 cover and rewriting metadata on
-      // every volume/play event. Initial state is complete; later messages
+      // every playback event. Initial state is complete; later messages
       // carry only changed fields.
       const patch: Partial<MiniPlayerState> = {};
       if (!previousState || previousState.title !== state.title) patch.title = state.title;
       if (!previousState || previousState.artist !== state.artist) patch.artist = state.artist;
       if (!previousState || previousState.cover !== state.cover) patch.cover = state.cover;
       if (!previousState || previousState.playing !== state.playing) patch.playing = state.playing;
-      if (!previousState || previousState.volume !== state.volume) patch.volume = state.volume;
-      if (!previousState || previousState.muted !== state.muted) patch.muted = state.muted;
       if (Object.keys(patch).length) mini.webContents.send('ytmd:mini-state', patch);
       previousState = { ...state };
     }
@@ -65,18 +54,13 @@ export function setupMiniPlayer(main: BrowserWindow): void {
     artworkDirty = true;
     publish();
   });
-  const onPlayerState = (event: Electron.IpcMainEvent, playing: unknown, volume: unknown, muted: unknown) => {
+  const onPlayerState = (event: Electron.IpcMainEvent, playing: unknown) => {
     if (main.isDestroyed() || event.sender !== main.webContents ||
-        typeof playing !== 'boolean' || typeof muted !== 'boolean') return;
-    const normalized = normalizeMiniVolume(volume);
-    if (normalized === null) return;
-    if (state.playing === playing && state.volume === normalized && state.muted === muted) return;
+        typeof playing !== 'boolean' || state.playing === playing) return;
     state.playing = playing;
-    state.volume = normalized;
-    state.muted = muted;
     publish();
   };
-  const onCommand = (event: Electron.IpcMainEvent, command: unknown, value: unknown) => {
+  const onCommand = (event: Electron.IpcMainEvent, command: unknown) => {
     if (!mini || mini.isDestroyed() || event.sender !== mini.webContents || main.isDestroyed()) return;
     switch (command) {
       case 'ready':
@@ -97,11 +81,6 @@ export function setupMiniPlayer(main: BrowserWindow): void {
       case 'next':
         controls.next();
         break;
-      case 'volume': {
-        const volume = normalizeMiniVolume(value);
-        if (volume !== null) controls.setVolume(volume);
-        break;
-      }
       default:
         break;
     }
@@ -109,9 +88,8 @@ export function setupMiniPlayer(main: BrowserWindow): void {
   ipcMain.on('ytmd:mini-command', onCommand);
   ipcMain.on('ytmd:mini-player-state', onPlayerState);
 
-  openers.set(main, (nearTaskbar = false) => {
+  openers.set(main, () => {
     if (mini && !mini.isDestroyed()) {
-      if (nearTaskbar) placeNearTaskbar(mini);
       mini.show();
       mini.focus();
       requestState();
@@ -121,7 +99,7 @@ export function setupMiniPlayer(main: BrowserWindow): void {
     previousState = undefined;
     const window = new BrowserWindow({
       width: 300,
-      height: 250,
+      height: 190,
       resizable: false,
       maximizable: false,
       minimizable: false,
@@ -149,7 +127,6 @@ export function setupMiniPlayer(main: BrowserWindow): void {
     });
     window.once('ready-to-show', () => {
       if (!window.isDestroyed()) {
-        if (nearTaskbar) placeNearTaskbar(window);
         window.show();
       }
     });

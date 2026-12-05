@@ -33,6 +33,14 @@ function visibleBox(element: HTMLElement, view: Window): boolean {
     style.display !== 'none' && style.visibility !== 'hidden';
 }
 
+/** Computed longhands are normally populated by Chromium. Account for
+ * DOM implementations or inline shorthand declarations without one. */
+function verticalOverflow(element: HTMLElement, view: Window): string {
+  const style = view.getComputedStyle(element);
+  const values = style.overflow.trim().split(/\s+/);
+  return style.overflowY || values[1] || values[0] || 'visible';
+}
+
 function findGuideScroller(guide: HTMLElement, view: Window): HTMLElement | null {
   // Start at the native playlist section, then follow its actual scrolling
   // ancestors. Do not select an arbitrary nested horizontal carousel.
@@ -42,12 +50,12 @@ function findGuideScroller(guide: HTMLElement, view: Window): HTMLElement | null
   const last = [...entries].reverse().find((entry) => visibleBox(entry, view)) ?? entries.at(-1);
   let candidate = last?.parentElement ?? null;
   while (candidate && candidate !== guide) {
-    if (SCROLL.test(view.getComputedStyle(candidate).overflowY) && visibleBox(candidate, view)) return candidate;
+    if (SCROLL.test(verticalOverflow(candidate, view)) && visibleBox(candidate, view)) return candidate;
     candidate = candidate.parentElement;
   }
   return Array.from(guide.querySelectorAll<HTMLElement>(GUIDE_CONTAINER))
-    .find((element) => SCROLL.test(view.getComputedStyle(element).overflowY) && visibleBox(element, view)) ??
-    (SCROLL.test(view.getComputedStyle(guide).overflowY) ? guide : null);
+    .find((element) => SCROLL.test(verticalOverflow(element, view)) && visibleBox(element, view)) ??
+    (SCROLL.test(verticalOverflow(guide, view)) ? guide : null);
 }
 
 /** Include the clipping chain, not just the inner list. In some guide
@@ -60,12 +68,12 @@ function guideContainers(guide: HTMLElement, view: Window): Set<HTMLElement> {
     let element: HTMLElement | null = scroller;
     while (element && element !== guide) {
       if (element === scroller || element.matches(GUIDE_CONTAINER) ||
-          CLIP.test(view.getComputedStyle(element).overflowY)) containers.add(element);
+          CLIP.test(verticalOverflow(element, view))) containers.add(element);
       element = element.parentElement;
     }
   } else {
     for (const element of guide.querySelectorAll<HTMLElement>(GUIDE_CONTAINER)) {
-      if (CLIP.test(view.getComputedStyle(element).overflowY)) containers.add(element);
+      if (CLIP.test(verticalOverflow(element, view))) containers.add(element);
     }
   }
   let parent = guide.parentElement;

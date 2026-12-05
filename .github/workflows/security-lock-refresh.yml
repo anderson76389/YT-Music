@@ -1,0 +1,75 @@
+name: Resoudre les correctifs de securite (branche temporaire)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
+      - .github/workflows/security-lock-refresh.yml
+permissions:
+  contents: read
+jobs:
+  regenerate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'security/december-dependency-remediation'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verifier les usages des outils reserves aux tests
+        shell: pwsh
+        run: |
+          # Happy DOM is also loaded by the downloader; keep it in production.
+          git grep -n -F "happy-dom" -- src
+          $matches = @(git grep -n -E "['\x22]serve['\x22]" -- src vite-plugins)
+          if ($LASTEXITCODE -gt 1) { throw 'Recherche des imports impossible' }
+          # git grep exits 1 when no imports are found, which is the expected result.
+          $global:LASTEXITCODE = 0
+          $runtime = @($matches | Where-Object { $_ -notmatch '(^|/)tests?/|\.test\.|\.spec\.' })
+          if ($runtime.Count -gt 0) { $runtime | Write-Host; throw 'Verifier les imports runtime avant de deplacer une dependance' }
+          Write-Host "Imports runtime de serve : $($runtime.Count)"
+      - name: Resoudre les versions exactes sans executer de scripts npm
+        shell: pwsh
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { throw 'Resolution des dependances impossible' }
+          $changed = @(git diff --name-only)
+          if (@($changed | Where-Object { $_ -ne 'pnpm-lock.yaml' }).Count -gt 0) {
+            throw "Fichiers inattendus modifies: $changed"
+          }
+          git diff --stat
+      - name: Conserver le verrou calcule par pnpm
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-generated-lockfile
+          path: pnpm-lock.yaml
+          if-no-files-found: error
+      - name: Enregistrer le verrou uniquement sur la branche de securite
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          git diff --quiet -- pnpm-lock.yaml
+          if ($LASTEXITCODE -eq 0) { Write-Host 'Verrou deja a jour'; exit 0 }
+          if ($LASTEXITCODE -ne 1) { throw 'Diff verrou impossible' }
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- pnpm-lock.yaml
+          git commit -m 'chore(security): regenerate pnpm lockfile from the npm registry'
+          if ($LASTEXITCODE -ne 0) { throw 'Commit verrou impossible' }
+          gh auth setup-git
+          if ($LASTEXITCODE -ne 0) { throw 'Authentification Git impossible' }
+          git push origin HEAD:refs/heads/security/december-dependency-remediation
+          if ($LASTEXITCODE -ne 0) { throw 'Publication du verrou sur la branche impossible' }
+          Write-Host "SECURITY_LOCK_SHA $(git rev-parse HEAD)"

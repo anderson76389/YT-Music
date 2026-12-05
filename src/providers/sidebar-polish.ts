@@ -291,9 +291,18 @@ export function setupSidebarPolish(doc: Document = document): () => void {
   refresh();
   // Les nouveaux éléments sont ajoutés par YouTube Music lors des navigations.
   // Éviter d'observer les attributs pour ne pas boucler sur nos propres marqueurs.
-  const selector = '#guide, #guide-wrapper, ytmusic-guide-renderer, #mini-guide, ytmusic-mini-guide-renderer, ytmusic-player-bar, ytmusic-player-page #tabs';
+  const selector = '#guide, #guide-wrapper, ytmusic-guide-renderer, #mini-guide, ytmusic-mini-guide-renderer, ytmusic-player-page #tabs';
+  const playerShell = 'ytmusic-app-layout#layout, ytmusic-player-bar';
   const observer = new MutationObserver((records) => {
-    if (hasRelevantMutation(records, selector)) refresh();
+    // Don't measure the entire guide again whenever the playback timer or
+    // metadata text updates. Only watch insertion/removal of the bar itself.
+    const shellReplaced = records.some((record) =>
+      [record.addedNodes, record.removedNodes].some((nodes) =>
+        Array.from(nodes).some((node) => node.nodeType === 1 &&
+          ((node as Element).matches(playerShell) || (node as Element).querySelector(playerShell))),
+      ),
+    );
+    if (shellReplaced || hasRelevantMutation(records, selector)) refresh();
   });
   observer.observe(doc.documentElement, { childList: true, subtree: true });
   const onRoute = () => refresh();

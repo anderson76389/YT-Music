@@ -33,6 +33,9 @@ jobs:
           # Happy DOM is also loaded by the downloader; keep it in production.
           git grep -n -F "happy-dom" -- src
           $matches = @(git grep -n -E "['\x22]serve['\x22]" -- src vite-plugins)
+          if ($LASTEXITCODE -gt 1) { throw 'Recherche des imports impossible' }
+          # git grep exits 1 when no imports are found, which is the expected result.
+          $global:LASTEXITCODE = 0
           $runtime = @($matches | Where-Object { $_ -notmatch '(^|/)tests?/|\.test\.|\.spec\.' })
           if ($runtime.Count -gt 0) { $runtime | Write-Host; throw 'Verifier les imports runtime avant de deplacer une dependance' }
           Write-Host "Imports runtime de serve : $($runtime.Count)"

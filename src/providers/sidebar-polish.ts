@@ -282,7 +282,7 @@ export function setupSidebarPolish(doc: Document = document): () => void {
         observedLayout = layout;
         observedBar = bar;
         if (layout) layoutObserver.observe(layout, { attributeFilter: ['player-visible', 'player-ui-state', 'player-page-open', 'data-ytmd-expanded-video'] });
-        if (bar) layoutObserver.observe(bar, { attributeFilter: ['player-fullscreened', 'hidden'] });
+        if (bar) layoutObserver.observe(bar, { attributeFilter: ['player-fullscreened', 'hidden', 'aria-hidden'] });
       }
       syncObservedRows();
     });

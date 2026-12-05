@@ -1,0 +1,11 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden}
+ytmusic-app,ytmusic-app-layout,ytmusic-guide-renderer,ytmusic-player-bar,ytmusic-guide-entry-renderer{display:block}
+#guide-wrapper{position:fixed;top:122px;left:0;width:300px;height:calc(100vh - 122px - 128px);overflow:hidden}
+ytmusic-guide-renderer{width:100%;height:100%;overflow:hidden}
+#clip{height:calc(100% - 32px);overflow:hidden}
+#scroll{height:calc(100% - 16px);overflow-y:auto}
+ytmusic-guide-entry-renderer{height:56px;box-sizing:border-box;padding:8px}
+ytmusic-player-bar{position:fixed;bottom:0;left:0;right:0;height:80px;background:#282828}
+ytmusic-player-bar[hidden]{display:none}
+</style></head><body><ytmusic-app><div id="guide-wrapper"><ytmusic-guide-renderer id="guide"><div id="clip"><div id="scroll"></div></div></ytmusic-guide-renderer></div><ytmusic-app-layout id="layout" player-visible><ytmusic-player-bar></ytmusic-player-bar></ytmusic-app-layout></ytmusic-app><script type="module" src="./guide-browser.ts"></script></body></html>

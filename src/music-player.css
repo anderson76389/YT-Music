@@ -306,11 +306,21 @@ ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:
 /* The native guide and its scroll viewport must end at the actual player,
  * not at a second hard-coded titlebar/player reservation. Scoped to the
  * expanded guide; preserve scrolling, playlist actions and compact mode. */
+/* The marker is assigned only to the measured expanded guide chain.
+ * Cover both native wrapper orders and override the previous fixed heights. */
 ytmusic-guide-renderer[data-ytmd-guide-fit],
-ytmusic-guide-renderer [data-ytmd-guide-fit] {
+ytmusic-guide-renderer [data-ytmd-guide-fit],
+ytmusic-app [data-ytmd-guide-fit]#guide,
+ytmusic-app [data-ytmd-guide-fit]#guide-wrapper,
+ytmusic-app [data-ytmd-guide-fit]#guide-content,
+ytmusic-app [data-ytmd-guide-fit]#guide-container,
+ytmusic-app [data-ytmd-guide-fit]#guide-scroll-container,
+ytmusic-app [data-ytmd-guide-fit]#guide-scrollable {
   box-sizing: border-box !important;
   height: var(--ytmd-guide-fit-height) !important;
   max-height: var(--ytmd-guide-fit-height) !important;
   min-height: 0 !important;
+  flex-shrink: 0 !important;
+  margin-bottom: 0 !important;
   padding-bottom: 0 !important;
 }

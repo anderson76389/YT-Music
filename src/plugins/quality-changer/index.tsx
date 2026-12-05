@@ -3,6 +3,7 @@ import { render } from 'solid-js/web';
 
 import { t } from '@/i18n';
 import { createPlugin } from '@/utils';
+import { preferenceForLevel } from '@/providers/video-quality';
 
 import { QualitySettingButton } from './templates/quality-setting-button';
 
@@ -56,11 +57,13 @@ export default createPlugin({
         const qualityLevels = api.getAvailableQualityLevels();
         if (!qualityLevels?.length) return;
 
-        const currentIndex = qualityLevels.indexOf(api.getPlaybackQuality());
+        const currentIndex = Math.max(0, qualityLevels.indexOf(api.getPlaybackQuality()));
+        const qualityLabels = api.getAvailableQualityLabels();
+        const videoId = api.getPlayerResponse()?.videoDetails?.videoId;
 
         const quality = (await context.ipc.invoke(
           'peard:quality-changer',
-          api.getAvailableQualityLabels(),
+          qualityLabels?.length === qualityLevels.length ? qualityLabels : qualityLevels,
           currentIndex,
         )) as {
           response: number;
@@ -70,9 +73,10 @@ export default createPlugin({
           return;
         }
 
+        // A dialog can remain open while the next clip begins.
+        if (api.getPlayerResponse()?.videoDetails?.videoId !== videoId) return;
         const newQuality = qualityLevels[quality.response];
-        api.setPlaybackQualityRange(newQuality);
-        api.setPlaybackQuality(newQuality);
+        window.mainConfig.set('options.videoQuality', preferenceForLevel(newQuality));
       };
 
       this.disposeRender?.();

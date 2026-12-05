@@ -36,6 +36,7 @@ export interface DefaultConfig {
     usePodcastParticipantAsArtist: boolean;
     themes: string[];
     customWindowTitle?: string;
+    videoQuality: import('../providers/video-quality').VideoQualityPreference;
   };
   'plugins': Record<string, unknown>;
 }
@@ -74,6 +75,7 @@ export const defaultConfig: DefaultConfig = {
     overrideUserAgent: false,
     usePodcastParticipantAsArtist: false,
     themes: [],
+    videoQuality: 'best',
   },
   'plugins': {
     'in-app-menu': {

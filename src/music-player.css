@@ -270,3 +270,28 @@ ytmusic-app-layout#layout:not([player-visible]):not([player-page-open]):not([pla
 ytmusic-app-layout#layout:not([player-visible]):not([player-page-open]):not([player-ui-state='PLAYER_PAGE_OPEN']):not([player-ui-state='FULLSCREEN']) #player-bar-background {
   display: none !important;
 }
+
+/* Native history: skip layout/painting for distant day groups, with an
+ * intrinsic fallback that becomes the measured size after first layout.
+ * The native continuation and focused/hovered groups retain normal layout. */
+html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-item-renderer:not(:focus-within):not(:hover) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 56px;
+}
+
+/* Expanded music videos: the control bar is an invisible hit area until
+ * hovered or reached with the keyboard. No reflow or audio-player changes. */
+ytmusic-app-layout#layout[data-ytmd-expanded-video] ytmusic-player-bar,
+ytmusic-app-layout#layout[data-ytmd-expanded-video] #player-bar-background {
+  transition: opacity 160ms ease;
+}
+ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar:focus-within)) ytmusic-player-bar,
+ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar:focus-within)) #player-bar-background {
+  opacity: 0 !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  ytmusic-app-layout#layout[data-ytmd-expanded-video] ytmusic-player-bar,
+  ytmusic-app-layout#layout[data-ytmd-expanded-video] #player-bar-background {
+    transition: none;
+  }
+}

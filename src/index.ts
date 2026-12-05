@@ -48,6 +48,7 @@ import {
 } from '@/providers/protocol-handler';
 import { setupSongInfo } from '@/providers/song-info';
 import { setupWindowsThumbnailControls } from '@/providers/windows-thumbnail-controls';
+import { setupWindowsTaskbarEdge } from '@/providers/windows-taskbar-edge';
 import { openMiniPlayer, setupMiniPlayer } from '@/providers/mini-player';
 import { setUpTray } from '@/tray';
 import { LoggerPrefix } from '@/utils';
@@ -448,6 +449,9 @@ const initHook = async (win: BrowserWindow) => {
     ) {
       win.webContents.send('ytmd:appearance-settings-changed');
     }
+    if (nextOptions.videoQuality !== previousOptions.videoQuality) {
+      win.webContents.send('ytmd:video-quality-changed');
+    }
     if (nextOptions.autoUpdates !== previousOptions.autoUpdates) {
       scheduleUpdateCheck(win, nextOptions.autoUpdates === true);
     }
@@ -617,6 +621,7 @@ async function createMainWindow() {
   };
 
   const win = new BrowserWindow(electronWindowSettings);
+  if (is.windows() && useInlineMenu) setupWindowsTaskbarEdge(win);
   traceStartup('window-created', String(win.id));
   if (smokeOutputPath) {
     win.webContents.on('did-start-loading', () => traceStartup('did-start-loading'));
@@ -882,6 +887,21 @@ async function createMainWindow() {
             changedStartingPage === pageToSelect &&
             selectedSnapshot?.checked === true &&
             finalStartingPage === initialStartingPage;
+          const originalQuality = window.mainConfig.get('options.videoQuality');
+          const qualityTarget = originalQuality === '1080' ? '720' : '1080';
+          const qualityEntry = await findById('ytmd-radio:videoQuality:' + qualityTarget);
+          const qualityClicked = qualityEntry?.ytmdPath
+            ? await window.ipcRenderer.invoke('peard:menu-event', qualityEntry.ytmdPath)
+            : false;
+          const qualityAfter = window.mainConfig.get('options.videoQuality');
+          const qualitySnapshot = await findById('ytmd-radio:videoQuality:' + qualityTarget);
+          const originalQualityEntry = await findById('ytmd-radio:videoQuality:' + originalQuality);
+          const qualityRestored = originalQualityEntry?.ytmdPath
+            ? await window.ipcRenderer.invoke('peard:menu-event', originalQualityEntry.ytmdPath)
+            : false;
+          const qualityPass = qualityClicked === true && qualityRestored === true &&
+            qualityAfter === qualityTarget && qualitySnapshot?.checked === true &&
+            window.mainConfig.get('options.videoQuality') === originalQuality;
           const initialLikeButtons = window.mainConfig.get('options.likeButtons');
           const forceRadio = await findById('ytmd-radio:likeButtons:force');
           const forced = forceRadio?.ytmdPath
@@ -900,8 +920,8 @@ async function createMainWindow() {
             menuClicksPass: clicked === true && after !== before &&
               restored === true && final === before,
             settingsPass: settingChecks.every((entry) => entry.pass) &&
-              radioPass && initialLikeButtons === '' && startingPagePass,
-            settingChecks, radioPass, initialLikeButtons,
+              radioPass && initialLikeButtons === '' && startingPagePass && qualityPass,
+            settingChecks, radioPass, initialLikeButtons, qualityPass, originalQuality, qualityAfter,
             startingPagePass, initialStartingPage, changedStartingPage, finalStartingPage,
             clicked, before, after, persistedAfter, mainAfter, restored, final,
           };

@@ -20,6 +20,8 @@ import {
 import { startingPages } from './providers/extracted-data';
 import { setupSongInfo } from './providers/song-info-front';
 import { setupSidebarPolish } from './providers/sidebar-polish';
+import { setupHistoryPolish } from './providers/history-polish';
+import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
 import { rememberAudioSession } from './providers/audio-session';
 import { getThumbnailPlayingState } from './providers/windows-thumbnail-state';
@@ -65,6 +67,8 @@ async function onApiLoaded() {
     }
     document.documentElement.setAttribute('data-os', osType);
   }
+
+  setupVideoPresentation(api!);
 
   // Workaround for #2459
   document
@@ -471,6 +475,7 @@ const updateSettingsAppearance = () => {
 const main = async () => {
   // Navigation is independent from playback and plugin initialization.
   setupSidebarPolish();
+  setupHistoryPolish();
   window.ipcRenderer.on('ytmd:appearance-settings-changed', updateSettingsAppearance);
   updateSettingsAppearance();
 

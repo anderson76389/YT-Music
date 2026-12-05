@@ -22,6 +22,7 @@ import { restart } from './providers/app-controls';
 import { checkAndInstallUpdate } from './providers/app-update';
 import { createPluginMenuEntries } from './providers/plugin-menu-access';
 import { startingPages } from './providers/extracted-data';
+import { normalizeVideoQuality, VIDEO_QUALITY_OPTIONS } from './providers/video-quality';
 import promptOptions from './providers/prompt-options';
 
 import packageJson from '../package.json';
@@ -195,6 +196,19 @@ export const mainMenuTemplate = async (
             });
             return subMenuArray;
           })(),
+        },
+        {
+          label: 'Qualité des clips vidéo',
+          submenu: VIDEO_QUALITY_OPTIONS.map(({ value, label }) => ({
+            label,
+            id: 'ytmd-radio:videoQuality:' + value,
+            type: 'radio' as const,
+            checked: normalizeVideoQuality(config.get('options.videoQuality')) === value,
+            click() {
+              // This setting applies live, without restarting playback.
+              config.set('options.videoQuality', value);
+            },
+          })),
         },
         {
           label: t('main.menu.options.submenu.visual-tweaks.label'),

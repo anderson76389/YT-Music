@@ -39,7 +39,7 @@ function findGuideScroller(guide: HTMLElement, view: Window): HTMLElement | null
   const entries = Array.from(guide.querySelectorAll<HTMLElement>(
     'ytmusic-guide-entry-renderer, ytmusic-guide-playlist-renderer, ytmusic-guide-playlist-section-renderer',
   ));
-  const last = entries.findLast((entry) => visibleBox(entry, view)) ?? entries.at(-1);
+  const last = [...entries].reverse().find((entry) => visibleBox(entry, view)) ?? entries.at(-1);
   let candidate = last?.parentElement ?? null;
   while (candidate && candidate !== guide) {
     if (SCROLL.test(view.getComputedStyle(candidate).overflowY) && visibleBox(candidate, view)) return candidate;

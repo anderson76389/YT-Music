@@ -164,9 +164,11 @@ try{
   phase('minimized');
   await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
   await playingFor('audio_background',20000);
-  // CDP restore without changing the app code or window configuration.
-  const cdp=await page.context().newCDPSession(page);
-  try{const {windowId}=await cdp.send('Browser.getWindowForTarget');await cdp.send('Browser.setWindowBounds',{windowId,bounds:{windowState:'normal'}});}catch(e){console.log('RESTORE_CDP '+String(e));}
+  // Electron's CDP endpoint does not expose Browser.getWindowForTarget.
+  // Restore the actual native main window with Windows APIs in this test only.
+  const restored=spawnSync('pwsh',['-NoProfile','-File',join(source,'restore.ps1'),'-ProcessId',String(app.pid)],{encoding:'utf8',timeout:15000,windowsHide:true});
+  console.log('RESTORE_NATIVE '+restored.stdout+' '+restored.stderr);
+  check('restauration native de la fenetre',restored.status===0);
   await page.bringToFront().catch(()=>{});
   if(scenario==='endurance')await playingFor('audio_last_5min',300000);
   else await playingFor('audio_final',10000);
@@ -191,12 +193,23 @@ finally{
       const samples=rows.filter(r=>r.phase===name&&Number(r.processes)>0);
       // Skip the first measurement of each phase, which straddles a transition.
       const steady=samples.slice(1);
-      const cpu=steady.filter(r=>r.cpu_percent_total!=='').map(r=>Number(r.cpu_percent_total));
+      const cpu=steady.filter(r=>r.cpu_percent_total!==''&&Number(r.matched_cpu_processes)>0).map(r=>Number(r.cpu_percent_total));
+      const rawCpu=steady.filter(r=>r.cim_cpu_percent_total!==''&&Number(r.matched_cim_processes)>0).map(r=>Number(r.cim_cpu_percent_total));
+      const mean=a=>a.length?Number((a.reduce((s,n)=>s+n,0)/a.length).toFixed(3)):null;
       const working=steady.map(r=>Number(r.working_set_mib)),privateMem=steady.map(r=>Number(r.private_commit_mib));
-      report.metrics.processes[name]={samples:steady.length,cpuMedianPercent:quantile(cpu,.5),cpuP95Percent:quantile(cpu,.95),workingSetMedianMiB:quantile(working,.5),workingSetMaxMiB:quantile(working,1),privateCommitMedianMiB:quantile(privateMem,.5),privateCommitMaxMiB:quantile(privateMem,1),privateCommitFirstMiB:privateMem.at(0)??null,privateCommitLastMiB:privateMem.at(-1)??null,processCountMax:quantile(steady.map(r=>Number(r.processes)),1)};
+      report.metrics.processes[name]={samples:steady.length,cpuMedianPercent:quantile(cpu,.5),cpuP95Percent:quantile(cpu,.95),cpuMeanPercent:mean(cpu),cpuMaxPercent:quantile(cpu,1),cpuSamples:cpu.length,cimCpuMeanPercent:mean(rawCpu),cimCpuMedianPercent:quantile(rawCpu,.5),cimCpuP95Percent:quantile(rawCpu,.95),cimCpuSamples:rawCpu.length,workingSetMedianMiB:quantile(working,.5),workingSetMaxMiB:quantile(working,1),privateCommitMedianMiB:quantile(privateMem,.5),privateCommitMaxMiB:quantile(privateMem,1),privateCommitFirstMiB:privateMem.at(0)??null,privateCommitLastMiB:privateMem.at(-1)??null,processCountMax:quantile(steady.map(r=>Number(r.processes)),1)};
       console.log('PROCESS_PHASE '+name+' '+JSON.stringify(report.metrics.processes[name]));
     }
-    check('echantillons CPU/RAM valides',Object.values(report.metrics.processes).some(p=>p.samples>=5&&p.cpuMedianPercent!==null&&p.workingSetMedianMiB>0));
+    check('echantillons RAM valides',Object.values(report.metrics.processes).some(p=>p.samples>=5&&p.workingSetMedianMiB>0));
+    // A trace containing only zero CPU deltas during actual scrolling and
+    // audio decoding is not evidence of zero consumption.
+    const active=rows.filter(r=>r.phase.startsWith('audio_')||r.phase==='scroll_audio'||r.phase==='switches');
+    const netValid=active.some(r=>Number(r.matched_cpu_processes)>0&&Number(r.cpu_percent_total)>0);
+    const cimValid=active.some(r=>Number(r.matched_cim_processes)>0&&Number(r.cim_cpu_percent_total)>0);
+    report.metrics.cpuValidation={netValid,cimValid,netMatchedSamples:active.filter(r=>Number(r.matched_cpu_processes)>0).length,cimMatchedSamples:active.filter(r=>Number(r.matched_cim_processes)>0).length};
+    check('compteurs CPU mesurables sous charge',netValid||cimValid);
+    if(!netValid)report.limitations.push('GetProcess TotalProcessorTime non valide sous charge; ne pas interpreter les zeros');
+    if(!cimValid)report.limitations.push('Compteur CIM CPU indisponible ou sans variation; ne pas interpreter les zeros');
   }else report.errors.push('No process samples');
   writeFileSync(join(out,'report.json'),JSON.stringify(report,null,2));
   console.log('BENCHMARK_REPORT '+JSON.stringify(report));

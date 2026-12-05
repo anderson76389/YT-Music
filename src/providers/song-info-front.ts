@@ -1,6 +1,7 @@
 import { LikeType, type GetState } from '@/types/datahost-get-state';
 
 import { singleton } from './decorators';
+import { latestValueThrottle } from './latest-value-throttle';
 
 import type { SongInfo } from './song-info';
 import type { MusicPlayer } from '@/types/music-player';
@@ -35,18 +36,31 @@ export const setupSeekedListener = singleton(() => {
 });
 
 export const setupTimeChangedListener = singleton(() => {
+  const progress = latestValueThrottle((seconds) => {
+    window.ipcRenderer.send('peard:time-changed', seconds);
+  });
+  const update = (seconds: number, immediate = false) => {
+    if (!Number.isFinite(seconds)) return;
+    songInfo.elapsedSeconds = seconds;
+    progress.push(seconds, immediate);
+  };
   const progressObserver = new MutationObserver((mutations) => {
-    for (const mutation of mutations) {
-      const target = mutation.target as Node & { value: string };
-      const numberValue = Number(target.value);
-      window.ipcRenderer.send('peard:time-changed', numberValue);
-      songInfo.elapsedSeconds = numberValue;
-    }
+    const target = mutations.at(-1)?.target as (Node & { value?: string | number }) | undefined;
+    if (target?.value !== undefined) update(Number(target.value));
   });
   const progressBar = document.querySelector('#progress-bar');
   if (progressBar) {
     progressObserver.observe(progressBar, { attributeFilter: ['value'] });
   }
+  // The actual media survives native progress-bar replacements. Capture
+  // timeupdate and seeked, with the same bounded IPC budget.
+  document.addEventListener('timeupdate', (event) => {
+    if (event.target instanceof HTMLVideoElement) update(event.target.currentTime);
+  }, { capture: true, passive: true });
+  document.addEventListener('seeked', (event) => {
+    if (event.target instanceof HTMLVideoElement) update(event.target.currentTime, true);
+  }, { capture: true, passive: true });
+  window.addEventListener('pagehide', progress.cancel, { once: true });
 });
 
 export const setupRepeatChangedListener = singleton(() => {

@@ -9,8 +9,29 @@ import PreviousIcon from '@assets/media-icons-white/previous.png?asset&asarUnpac
 import { ipcMain, nativeImage, nativeTheme, type BrowserWindow } from 'electron';
 
 import { getSongControls } from '@/providers/song-controls';
+import { openMiniPlayer } from '@/providers/mini-player';
 import { canRefreshThumbnail } from '@/providers/windows-thumbnail-state';
 import { registerCallback, SongInfoEvent } from '@/providers/song-info';
+
+// A Windows thumbnail supports buttons only. This small speaker glyph
+// opens the actual app-owned mini-player with a draggable volume slider.
+// Draw a 16px BGRA bitmap once (no extra file or dependency).
+function volumeIcon(dark: boolean): Electron.NativeImage {
+  const bitmap = Buffer.alloc(16 * 16 * 4);
+  const rgb = dark ? 24 : 255;
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const speaker = (x >= 2 && x <= 4 && y >= 6 && y <= 9) ||
+      (x >= 5 && x <= 8 && Math.abs(y - 7.5) <= x - 3);
+    const radius = Math.hypot(x - 8, y - 7.5);
+    const wave = x >= 10 && ((radius >= 3 && radius <= 4.1) || (radius >= 5.5 && radius <= 6.5));
+    if (speaker || wave) {
+      const offset = (y * 16 + x) * 4;
+      bitmap.fill(rgb, offset, offset + 3);
+      bitmap[offset + 3] = 255;
+    }
+  }
+  return nativeImage.createFromBitmap(bitmap, { width: 16, height: 16, scaleFactor: 1 });
+}
 
 // Il ne doit y avoir qu'un seul propriétaire de setThumbarButtons.
 // Le plugin optionnel règle la couleur des icônes sans recréer les boutons.
@@ -41,6 +62,7 @@ export const setupWindowsThumbnailControls = (win: BrowserWindow): void => {
     play: nativeImage.createFromPath(play).resize({ width: 16, height: 16 }),
     pause: nativeImage.createFromPath(pause).resize({ width: 16, height: 16 }),
     next: nativeImage.createFromPath(next).resize({ width: 16, height: 16 }),
+    volume: volumeIcon(previous === PreviousIconBlack),
   });
   const whiteIcons = makeIcons(PreviousIcon, PlayIcon, PauseIcon, NextIcon);
   const blackIcons = makeIcons(PreviousIconBlack, PlayIconBlack, PauseIconBlack, NextIconBlack);
@@ -90,6 +112,11 @@ export const setupWindowsThumbnailControls = (win: BrowserWindow): void => {
           icon: icons.next,
           tooltip: 'Suivant',
           click: next,
+        },
+        {
+          icon: icons.volume,
+          tooltip: 'Mini-lecteur avec volume',
+          click: () => { if (!win.isDestroyed()) openMiniPlayer(win, true); },
         },
       ]);
 

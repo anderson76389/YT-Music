@@ -26,6 +26,7 @@ import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
 import { rememberAudioSession } from './providers/audio-session';
 import { getThumbnailPlayingState } from './providers/windows-thumbnail-state';
+import { currentTransportApi, navigateTrack, readTransportVolume, setTransportVolume } from './providers/transport-controls';
 
 import type { MusicPlayer } from '@/types/music-player';
 import type { MusicPlayerAppElement } from '@/types/music-player-app-element';
@@ -78,26 +79,6 @@ async function onApiLoaded() {
       window.dispatchEvent(new Event('resize')),
     );
 
-  window.ipcRenderer.on('peard:previous-video', () => {
-    document
-      .querySelector<HTMLElement>('.previous-button.ytmusic-player-bar')
-      ?.click();
-  });
-  window.ipcRenderer.on('peard:next-video', () => {
-    document
-      .querySelector<HTMLElement>('.next-button.ytmusic-player-bar')
-      ?.click();
-  });
-  window.ipcRenderer.on('peard:play', (_) => {
-    api?.playVideo();
-  });
-  window.ipcRenderer.on('peard:pause', (_) => {
-    api?.pauseVideo();
-  });
-  window.ipcRenderer.on('peard:toggle-play', (_) => {
-    if (api?.getPlayerState() === 2) api?.playVideo();
-    else api?.pauseVideo();
-  });
   window.ipcRenderer.on('peard:seek-to', (_, t: number) => api!.seekTo(t));
   window.ipcRenderer.on('peard:seek-by', (_, t: number) => api!.seekBy(t));
   window.ipcRenderer.on('peard:shuffle', () => {
@@ -139,11 +120,6 @@ async function onApiLoaded() {
         )
         ?.onRepeatButtonClick();
     }
-  });
-  window.ipcRenderer.on('peard:update-volume', (_, volume: number) => {
-    const bar = document.querySelector<HTMLElement & { updateVolume?: (volume: number) => void }>('ytmusic-player-bar');
-    if (typeof bar?.updateVolume === 'function') bar.updateVolume(volume);
-    else api?.setVolume(volume);
   });
 
   const isFullscreen = () => {
@@ -323,8 +299,7 @@ async function onApiLoaded() {
     if (!api) return;
     try {
       const playing = getThumbnailPlayingState(api.getPlayerState(), video.paused, video.ended);
-      const volume = api.getVolume();
-      const muted = api.isMuted();
+      const { volume, muted } = readTransportVolume(document);
       const state = `${playing}:${volume}:${muted}`;
       if (!force && previousMiniState === state) return;
       previousMiniState = state;
@@ -336,7 +311,7 @@ async function onApiLoaded() {
   window.ipcRenderer.on('ytmd:mini-request-state', () => reportMiniState(true));
   const onMiniMediaEvent = () => reportMiniState();
   for (const name of ['playing', 'pause', 'ended', 'volumechange', 'loadedmetadata']) {
-    video.addEventListener(name, onMiniMediaEvent, { passive: true });
+    document.addEventListener(name, onMiniMediaEvent, { capture: true, passive: true });
   }
   api?.addEventListener('onStateChange', onMiniMediaEvent);
   reportMiniState();
@@ -363,7 +338,7 @@ async function onApiLoaded() {
     };
     const onThumbnailMediaEvent = () => reportThumbnailPlayback();
     for (const eventName of ['play', 'playing', 'pause', 'ended', 'loadedmetadata', 'emptied']) {
-      video.addEventListener(eventName, onThumbnailMediaEvent, { passive: true });
+      document.addEventListener(eventName, onThumbnailMediaEvent, { capture: true, passive: true });
     }
     // Le changement d'état du lecteur couvre les pistes audio et les
     // remplacements du média HTML, sans polling en arrière-plan.
@@ -473,7 +448,27 @@ const updateSettingsAppearance = () => {
   });
 };
 
+// Register transport IPC before loading optional plugins. Resolve the current
+// native player when a command arrives, instead of retaining a stale DOM node.
+const setupTransport = () => {
+  window.ipcRenderer.on('peard:previous-video', () => { navigateTrack(document, 'previous'); });
+  window.ipcRenderer.on('peard:next-video', () => { navigateTrack(document, 'next'); });
+  window.ipcRenderer.on('peard:play', () => currentTransportApi(document)?.playVideo?.());
+  window.ipcRenderer.on('peard:pause', () => currentTransportApi(document)?.pauseVideo?.());
+  window.ipcRenderer.on('peard:toggle-play', () => {
+    const player = currentTransportApi(document);
+    const media = document.querySelector('video');
+    if (!player) return;
+    let state: number | undefined;
+    try { state = player.getPlayerState?.(); } catch { /* use native media */ }
+    if (getThumbnailPlayingState(state, media?.paused ?? true, media?.ended ?? false)) player.pauseVideo?.();
+    else player.playVideo?.();
+  });
+  window.ipcRenderer.on('peard:update-volume', (_, volume: number) => setTransportVolume(document, volume));
+};
+
 const main = async () => {
+  setupTransport();
   // Navigation is independent from playback and plugin initialization.
   setupSidebarPolish();
   setupHistoryPolish();

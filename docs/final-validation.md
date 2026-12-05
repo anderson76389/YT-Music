@@ -39,3 +39,6 @@ Ne pas désactiver l'antivirus ni l'accélération matérielle par défaut. Les 
 
 ## Raccord playlists / lecteur
 Vérifier le dernier élément visible du guide déroulant, avec et sans lecture, en mode maximisé puis restauré. La zone doit rejoindre le haut réel de la barre de lecture sans masquer la progression, et le mini-guide replié doit conserver sa géométrie native. La miniature de Windows reste limitée aux boutons natifs ; le véritable curseur est dans Fenêtre → Mini-lecteur.
+
+## Commandes de miniature et fluidité
+Les trois commandes natives passent par la résolution du lecteur courant (boutons modernes ou API native de secours), sans double saut. La quatrième icône Windows ouvre le mini-lecteur avec un vrai curseur de volume près du pointeur ; Windows ne permet pas d'insérer ce curseur dans sa propre miniature. Les mises à jour de progression IPC sont bornées à 4 Hz, hors seek explicite. Le mini-lecteur ne renvoie plus une couverture base64 inchangée à chaque mouvement du curseur. Tester les deux flèches et la barre dans la vraie session Google, en fenêtre normale puis minimisée, et contrôler le temps de rendu sur le PC réel.

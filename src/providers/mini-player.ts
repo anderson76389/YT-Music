@@ -1,15 +1,24 @@
 import MiniPlayerHtml from '@assets/mini-player.html?asset';
 import MiniPlayerPreload from '@assets/mini-player-preload.cjs?asset';
-import { BrowserWindow, ipcMain } from 'electron';
+import { BrowserWindow, ipcMain, screen } from 'electron';
 
 import { getSongControls } from './song-controls';
 import { registerCallback, SongInfoEvent } from './song-info';
 import { normalizeMiniVolume, type MiniPlayerState } from './mini-player-state';
 
-const openers = new WeakMap<BrowserWindow, () => BrowserWindow>();
+const openers = new WeakMap<BrowserWindow, (nearTaskbar?: boolean) => BrowserWindow>();
 
-export function openMiniPlayer(main: BrowserWindow): BrowserWindow | undefined {
-  return openers.get(main)?.();
+export function openMiniPlayer(main: BrowserWindow, nearTaskbar = false): BrowserWindow | undefined {
+  return openers.get(main)?.(nearTaskbar);
+}
+
+function placeNearTaskbar(window: BrowserWindow): void {
+  const cursor = screen.getCursorScreenPoint();
+  const { workArea: area } = screen.getDisplayNearestPoint(cursor);
+  const [width, height] = window.getSize();
+  const x = Math.max(area.x, Math.min(area.x + area.width - width, cursor.x - Math.round(width / 2)));
+  const y = Math.max(area.y, Math.min(area.y + area.height - height - 8, cursor.y - height - 8));
+  window.setPosition(Math.round(x), Math.round(y));
 }
 
 export function setupMiniPlayer(main: BrowserWindow): void {
@@ -20,6 +29,7 @@ export function setupMiniPlayer(main: BrowserWindow): void {
   const state: MiniPlayerState = {
     title: '', artist: '', cover: '', playing: false, volume: null, muted: false,
   };
+  let previousState: MiniPlayerState | undefined;
   const publish = () => {
     if (ready && mini && !mini.isDestroyed()) {
       if (artworkDirty) {
@@ -27,7 +37,18 @@ export function setupMiniPlayer(main: BrowserWindow): void {
           ? artwork.resize({ width: 144 }).toDataURL() : '';
         artworkDirty = false;
       }
-      mini.webContents.send('ytmd:mini-state', state);
+      // Avoid serializing the same base64 cover and rewriting metadata on
+      // every volume/play event. Initial state is complete; later messages
+      // carry only changed fields.
+      const patch: Partial<MiniPlayerState> = {};
+      if (!previousState || previousState.title !== state.title) patch.title = state.title;
+      if (!previousState || previousState.artist !== state.artist) patch.artist = state.artist;
+      if (!previousState || previousState.cover !== state.cover) patch.cover = state.cover;
+      if (!previousState || previousState.playing !== state.playing) patch.playing = state.playing;
+      if (!previousState || previousState.volume !== state.volume) patch.volume = state.volume;
+      if (!previousState || previousState.muted !== state.muted) patch.muted = state.muted;
+      if (Object.keys(patch).length) mini.webContents.send('ytmd:mini-state', patch);
+      previousState = { ...state };
     }
   };
   const requestState = () => {
@@ -59,6 +80,7 @@ export function setupMiniPlayer(main: BrowserWindow): void {
     if (!mini || mini.isDestroyed() || event.sender !== mini.webContents || main.isDestroyed()) return;
     switch (command) {
       case 'ready':
+        previousState = undefined;
         ready = true;
         publish();
         requestState();
@@ -87,17 +109,19 @@ export function setupMiniPlayer(main: BrowserWindow): void {
   ipcMain.on('ytmd:mini-command', onCommand);
   ipcMain.on('ytmd:mini-player-state', onPlayerState);
 
-  openers.set(main, () => {
+  openers.set(main, (nearTaskbar = false) => {
     if (mini && !mini.isDestroyed()) {
+      if (nearTaskbar) placeNearTaskbar(mini);
       mini.show();
       mini.focus();
       requestState();
       return mini;
     }
     ready = false;
+    previousState = undefined;
     const window = new BrowserWindow({
       width: 300,
-      height: 236,
+      height: 250,
       resizable: false,
       maximizable: false,
       minimizable: false,
@@ -124,12 +148,16 @@ export function setupMiniPlayer(main: BrowserWindow): void {
       console.error('[YT Music] Mini-player preload failed', file, error);
     });
     window.once('ready-to-show', () => {
-      if (!window.isDestroyed()) window.show();
+      if (!window.isDestroyed()) {
+        if (nearTaskbar) placeNearTaskbar(window);
+        window.show();
+      }
     });
     window.on('closed', () => {
       if (mini === window) {
         mini = null;
         ready = false;
+        previousState = undefined;
         state.cover = '';
         artworkDirty = true;
       }

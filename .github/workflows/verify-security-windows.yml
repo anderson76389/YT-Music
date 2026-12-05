@@ -1,0 +1,160 @@
+name: Validation du candidat de securite Windows (sans publication)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - package.json
+      - pnpm-workspace.yaml
+      - pnpm-lock.yaml
+      - '.github/workflows/verify-security-windows.yml'
+permissions:
+  contents: read
+jobs:
+  portable-windows:
+    name: Build candidat + test portable
+    if: github.head_ref == 'security/december-dependency-remediation'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - name: Recuperer les sources de YT Music
+        uses: actions/checkout@v4
+
+      - name: Installer pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+
+      - name: Installer Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Installer Python pour les icones
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generer les icones PNG et ICO
+        shell: pwsh
+        run: |
+          python -m pip install --disable-pip-version-check pillow==11.3.0
+          python tools/generate_ytmusic_icons.py
+
+      - name: Auditer la présence des 31 plugins et les 11 suppressions
+        run: node tools/audit-plugin-sources.mjs
+
+      - name: Installer les dependances verrouillees
+        run: pnpm install --frozen-lockfile
+
+      - name: Analyse statique
+        run: pnpm lint
+
+      - name: Verifier les types
+        run: pnpm typecheck
+
+      - name: Executer les tests de plugins et menus
+        run: pnpm test
+
+      - name: Compiler le code Electron
+        run: pnpm build
+
+      - name: Attribuer une version unique a ce build
+        shell: pwsh
+        run: |
+          $base = Get-Content package.json -Raw | ConvertFrom-Json
+          $major, $minor, $patch = $base.version.Split('.')
+          $nextPatch = [int]$patch + [int]$env:GITHUB_RUN_NUMBER
+          $version = "$major.$minor.$nextPatch"
+          "YT_RELEASE_VERSION=$version" >> $env:GITHUB_ENV
+          Write-Host "Version app : $version"
+
+      - name: Construire le portable et l'installateur Windows x64
+        shell: pwsh
+        run: |
+          pnpm exec electron-builder --win nsis:x64 portable:x64 --publish never "-c.extraMetadata.version=$env:YT_RELEASE_VERSION"
+
+      - name: Lancer le vrai portable Windows avant publication
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $marker = Join-Path $env:RUNNER_TEMP 'ytmusic-portable-smoke.json'
+          Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue
+          $env:YTMD_SMOKE_RESULT = $marker
+          $portable = (Resolve-Path 'pack/YT-Music-Portable-Windows-x64.exe').Path
+          $started = Start-Process -FilePath $portable -PassThru
+          $limit = (Get-Date).AddSeconds(100)
+          while ((Get-Date) -lt $limit -and -not (Test-Path -LiteralPath $marker)) {
+            Start-Sleep -Milliseconds 750
+          }
+          if (-not (Test-Path -LiteralPath $marker)) {
+            $trace = "$marker.trace"
+            if (Test-Path -LiteralPath $trace) {
+              Write-Host 'Dernieres etapes du demarrage Electron :'
+              Get-Content -LiteralPath $trace | Select-Object -Last 50 | Write-Host
+            } else {
+              Write-Warning 'Aucune trace du processus Electron principal.'
+            }
+            Get-CimInstance Win32_Process |
+              Where-Object { $_.Name -like '*YT*Music*' -or $_.Name -like '*yt-music*' } |
+              Select-Object Name, ProcessId, ParentProcessId, CommandLine |
+              Format-List | Out-String | Write-Host
+            throw "Portable non demarre : aucun resultat du vrai exe en 100 secondes. Processus initial : $($started.Id)"
+          }
+          $report = Get-Content -LiteralPath $marker -Raw | ConvertFrom-Json
+          $report | ConvertTo-Json | Write-Host
+          if ($report.bridgeReady -ne $true -or $report.portable -ne $true -or $report.menuClicksPass -ne $true -or $report.settingsPass -ne $true -or $report.miniPlayerPass -ne $true) {
+            $trace = "$marker.trace"
+            if (Test-Path -LiteralPath $trace) {
+              Write-Host 'Trace de demarrage :'
+              Get-Content -LiteralPath $trace | Select-Object -Last 70 | Write-Host
+            }
+            throw "Echec du lancement portable, de l'activation d'un plugin, des commandes Parametres ou du mini-lecteur."
+          }
+          Remove-Item Env:\YTMD_SMOKE_RESULT
+          Write-Host 'Portable : demarrage, plugin, 8 options, coches rafraichies et 2 groupes radio des Parametres OK.'
+
+      - name: Generer le manifeste de mise a jour SHA512
+        shell: pwsh
+        run: |
+          python tools/generate-update-manifest.py
+          if (-not (Test-Path -LiteralPath 'pack/latest.yml')) {
+            throw 'Le manifeste latest.yml est introuvable'
+          }
+          Get-Content pack/latest.yml
+
+      - name: Verifier les deux executables et leurs signatures de taille
+        shell: pwsh
+        run: |
+          $expected = @(
+            'YT-Music-Portable-Windows-x64.exe',
+            'YT-Music-Setup-Windows-x64.exe'
+          )
+          $found = @(Get-ChildItem pack -Filter '*.exe' -File)
+          if ($found.Count -ne 2) {
+            throw "Deux .exe attendus, trouve : $($found.Name -join ', ')"
+          }
+          foreach ($name in $expected) {
+            $file = Join-Path pack $name
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "Fichier absent : $name"
+            }
+            if ((Get-Item -LiteralPath $file).Length -lt 10000000) {
+              throw "Executable trop petit : $name"
+            }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 |
+              Format-List
+          }
+
+      - name: Conserver les deux executables comme artefacts de secours
+        uses: actions/upload-artifact@v4
+        with:
+          name: YT-Music-security-candidate-Windows-x64
+          path: |
+            pack/YT-Music-Portable-Windows-x64.exe
+            pack/YT-Music-Setup-Windows-x64.exe
+            pack/latest.yml
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+

@@ -14,6 +14,16 @@ overrides:
   '@electron/universal': 3.0.4
   '@babel/runtime': 8.0.0
   '@xmldom/xmldom@<0.8.12': 0.8.13
+  # Version floors from the actual December 5 security audit.
+  'brace-expansion@>=1.0.0 <1.1.21': 1.1.21
+  'compression@>=1.0.0 <1.8.2': 1.8.2
+  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'js-yaml@>=4.0.0 <4.3.2': 4.3.2
+  'seroval@>=1.0.0 <1.6.11': 1.6.11
+  'undici@>=7.0.0 <7.30.1': 7.30.1
+  'uuid@>=13.0.0 <13.0.1': 13.0.1
+  'ws@>=8.0.0 <8.23.0': 8.23.0
 patchedDependencies:
   vudio@2.1.1: patches/vudio@2.1.1.patch
   '@malept/flatpak-bundler@0.4.0': patches/@malept__flatpak-bundler@0.4.0.patch

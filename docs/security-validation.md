@@ -1,0 +1,14 @@
+# Remediation de securite — 5 decembre 2026
+
+Audit initial sur la version 3.12.157 : 10 avis faibles, 40 moderes, 40 eleves et 2 critiques. Ces avis du registre ne prouvent pas qu'une faille est atteignable dans l'application. Le rapport pnpm inclut notamment Electron via les dependances peer, ainsi que des composants utilises pour les tests et la compilation.
+
+Mise a jour ciblee des versions directes (Electron reste dans la branche 42), et des versions transitives dans leur branche majeure actuelle. Deepmerge TS et Happy DOM exigent une version majeure corrigee : tester la compatibilite avant fusion. Les outils de test et d'inspection Happy DOM et serve sont places en devDependencies, sous reserve de la verification des imports. Aucun plugin, reglage ou service de lecture n'est supprime.
+
+- Les versions sont derivees des seuils indiques dans le rapport d'audit GitHub Actions 47468714945.
+- Le verrou doit etre genere par le gestionnaire de paquets a partir du registre, jamais modifie avec des empreintes inventees.
+- Le workflow temporaire de regeneration est reserve a cette branche et doit etre supprime avant fusion.
+- Un nouvel audit, TypeScript, les tests, la compilation Electron, et une verification du portable Windows sont necessaires avant publication.
+- Ne pas interpreter une erreur reseau ou un audit non lisible comme une absence de vulnerabilite.
+- L'audit ne remplace ni une revue des permissions Electron ni les tests avec un vrai compte et le materiel de l'utilisateur.
+
+Les resultats finaux sont a consigner apres execution, pas avant.

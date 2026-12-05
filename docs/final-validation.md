@@ -36,3 +36,6 @@ Ne pas désactiver l'antivirus ni l'accélération matérielle par défaut. Les 
 - Activer Lecteur transparent (avec et sans thème de couleur d'album) : vérifier le raccord titre/navigation/guide, sans trait opaque ni rognage d'Accueil.
 - Ouvrir puis fermer Plugins et parcourir ses sous-menus rapidement ; contrôler les coches, les clics et le déplacement vers les sous-menus. Les observateurs de positionnement et infobulles ne sont montés que si nécessaires.
 - Vérifier le temps de rendu et les images perdues avec DevTools Performance sur une longue liste. Objectif 60 images/s (16,7 ms par image), à mesurer sur le PC réel, pas une garantie du build.
+
+## Raccord playlists / lecteur
+Vérifier le dernier élément visible du guide déroulant, avec et sans lecture, en mode maximisé puis restauré. La zone doit rejoindre le haut réel de la barre de lecture sans masquer la progression, et le mini-guide replié doit conserver sa géométrie native. La miniature de Windows reste limitée aux boutons natifs ; le véritable curseur est dans Fenêtre → Mini-lecteur.

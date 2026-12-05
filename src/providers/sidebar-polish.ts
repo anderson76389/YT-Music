@@ -1,4 +1,5 @@
 import { hasRelevantMutation } from './relevant-mutations';
+import { clearGuideViewport, syncGuideViewport, type GuideViewportState } from './guide-viewport';
 
 import type { MusicPlayerAppElement } from '@/types/music-player-app-element';
 
@@ -242,9 +243,13 @@ export function hideNativeLyricsTab(doc: Document): void {
 export function setupSidebarPolish(doc: Document = document): () => void {
   let frame: number | undefined;
   const observed = new Set<Element>();
+  const viewport: GuideViewportState = { fitted: new Set(), observed: new Set() };
+  let observedLayout: Element | null = null;
+  let observedBar: Element | null = null;
+  const layoutObserver = new MutationObserver(() => refresh());
   const resizeObserver = new ResizeObserver(() => refresh());
   const syncObservedRows = () => {
-    const next = new Set<Element>();
+    const next = new Set<Element>(viewport.observed);
     for (const library of doc.querySelectorAll<HTMLElement>(GUIDE_SELECTOR)) {
       if (!isLibraryEntry(library)) continue;
       next.add(library);
@@ -269,6 +274,16 @@ export function setupSidebarPolish(doc: Document = document): () => void {
       frame = undefined;
       polishSidebar(doc, window.location.pathname);
       hideNativeLyricsTab(doc);
+      syncGuideViewport(doc, viewport);
+      const layout = doc.querySelector('ytmusic-app-layout#layout');
+      const bar = doc.querySelector('ytmusic-player-bar');
+      if (layout !== observedLayout || bar !== observedBar) {
+        layoutObserver.disconnect();
+        observedLayout = layout;
+        observedBar = bar;
+        if (layout) layoutObserver.observe(layout, { attributeFilter: ['player-visible', 'player-ui-state', 'player-page-open', 'data-ytmd-expanded-video'] });
+        if (bar) layoutObserver.observe(bar, { attributeFilter: ['player-fullscreened', 'hidden'] });
+      }
       syncObservedRows();
     });
   };
@@ -277,21 +292,34 @@ export function setupSidebarPolish(doc: Document = document): () => void {
   // Les nouveaux éléments sont ajoutés par YouTube Music lors des navigations.
   // Éviter d'observer les attributs pour ne pas boucler sur nos propres marqueurs.
   const selector = '#guide, #guide-wrapper, ytmusic-guide-renderer, #mini-guide, ytmusic-mini-guide-renderer, ytmusic-player-page #tabs';
+  const playerShell = 'ytmusic-app-layout#layout, ytmusic-player-bar';
   const observer = new MutationObserver((records) => {
-    if (hasRelevantMutation(records, selector)) refresh();
+    // Don't measure the entire guide again whenever the playback timer or
+    // metadata text updates. Only watch insertion/removal of the bar itself.
+    const shellReplaced = records.some((record) =>
+      [record.addedNodes, record.removedNodes].some((nodes) =>
+        Array.from(nodes).some((node) => node.nodeType === 1 &&
+          ((node as Element).matches(playerShell) || (node as Element).querySelector(playerShell))),
+      ),
+    );
+    if (shellReplaced || hasRelevantMutation(records, selector)) refresh();
   });
   observer.observe(doc.documentElement, { childList: true, subtree: true });
   const onRoute = () => refresh();
   window.addEventListener('resize', onRoute);
   window.addEventListener('popstate', onRoute);
   window.addEventListener('yt-navigate-finish', onRoute);
+  doc.addEventListener('fullscreenchange', onRoute);
   return () => {
     observer.disconnect();
+    layoutObserver.disconnect();
+    clearGuideViewport(viewport);
     resizeObserver.disconnect();
     observed.clear();
     if (frame !== undefined) cancelAnimationFrame(frame);
     window.removeEventListener('resize', onRoute);
     window.removeEventListener('popstate', onRoute);
     window.removeEventListener('yt-navigate-finish', onRoute);
+    doc.removeEventListener('fullscreenchange', onRoute);
   };
 }

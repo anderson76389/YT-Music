@@ -1,0 +1,63 @@
+name: Banc de lecture et consommation Windows v3.12.160
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/playback-benchmark/**'
+      - '.github/workflows/verify-playback-performance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  playback:
+    name: Lecture audio ${{ matrix.scenario }} (version publiee)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [quick, endurance]
+    env:
+      BENCH_SCENARIO: ${{ matrix.scenario }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Installer Playwright (CDP, sans navigateur supplementaire)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Telecharger la version exacte, verifier et installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force -Path benchmark-release | Out-Null
+          gh release download v3.12.160 --repo "$env:GITHUB_REPOSITORY" --pattern 'YT-Music-Setup-Windows-x64.exe' --dir benchmark-release
+          if ($LASTEXITCODE -ne 0) { throw 'Telechargement impossible' }
+          $setup = (Resolve-Path 'benchmark-release/YT-Music-Setup-Windows-x64.exe').Path
+          $expected = 'e73bc2a4caa8321b113807c24329c49de2228c1691254e6f604a8909d6a852c5'
+          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw 'SHA256 incorrect' }
+          $install = Join-Path $env:RUNNER_TEMP 'YTMusicPerformance'
+          $p = Start-Process -FilePath $setup -ArgumentList "/S /D=$install" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installation NSIS : $($p.ExitCode)" }
+          $exe = Get-ChildItem -LiteralPath $install -Filter 'YT Music.exe' -File -Recurse | Select-Object -First 1
+          if (-not $exe) { throw 'Executable introuvable' }
+          "BENCH_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          Write-Host "Version fichier : $($exe.VersionInfo.ProductVersion)"
+      - name: Mesurer la lecture et les processus de YT Music
+        run: node tools/playback-benchmark/run.mjs
+      - name: Conserver les rapports meme en cas d'echec
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playback-v3.12.160-${{ matrix.scenario }}
+          path: |
+            benchmark-results/*.json
+            benchmark-results/*.csv
+            benchmark-results/*.log
+          if-no-files-found: warn
+          retention-days: 14

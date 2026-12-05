@@ -22,54 +22,97 @@ export function clearGuideViewport(state: GuideViewportState): void {
   state.observed.clear();
 }
 
+const SCROLL = /^(auto|scroll|overlay)$/;
+const CLIP = /^(auto|scroll|overlay|hidden|clip)$/;
+const GUIDE_CONTAINER = '#guide, #guide-wrapper, #guide-content, #guide-container, #guide-scroll-container, #guide-scrollable';
+
+function visibleBox(element: HTMLElement, view: Window): boolean {
+  const rect = element.getBoundingClientRect();
+  const style = view.getComputedStyle(element);
+  return !element.hidden && rect.width > 0 && rect.height > 0 &&
+    style.display !== 'none' && style.visibility !== 'hidden';
+}
+
+/** Computed longhands are normally populated by Chromium. Account for
+ * DOM implementations or inline shorthand declarations without one. */
+function verticalOverflow(element: HTMLElement, view: Window): string {
+  const style = view.getComputedStyle(element);
+  const values = style.overflow.trim().split(/\s+/);
+  return style.overflowY || values[1] || values[0] || 'visible';
+}
+
 function findGuideScroller(guide: HTMLElement, view: Window): HTMLElement | null {
   // Start at the native playlist section, then follow its actual scrolling
   // ancestors. Do not select an arbitrary nested horizontal carousel.
-  const entries = guide.querySelectorAll('ytmusic-guide-entry-renderer, ytmusic-guide-playlist-renderer');
-  let candidate = entries.item(entries.length - 1)?.parentElement ?? null;
+  const entries = Array.from(guide.querySelectorAll<HTMLElement>(
+    'ytmusic-guide-entry-renderer, ytmusic-guide-playlist-renderer, ytmusic-guide-playlist-section-renderer',
+  ));
+  const last = [...entries].reverse().find((entry) => visibleBox(entry, view)) ?? entries.at(-1);
+  let candidate = last?.parentElement ?? null;
   while (candidate && candidate !== guide) {
-    const overflow = view.getComputedStyle(candidate).overflowY;
-    if (/^(auto|scroll|overlay)$/.test(overflow) &&
-        candidate.getBoundingClientRect().height > 0) return candidate;
+    if (SCROLL.test(verticalOverflow(candidate, view)) && visibleBox(candidate, view)) return candidate;
     candidate = candidate.parentElement;
   }
-  const wrapper = guide.querySelector<HTMLElement>('#guide-wrapper');
-  if (wrapper && /^(auto|scroll|overlay)$/.test(view.getComputedStyle(wrapper).overflowY)) return wrapper;
-  return null;
+  return Array.from(guide.querySelectorAll<HTMLElement>(GUIDE_CONTAINER))
+    .find((element) => SCROLL.test(verticalOverflow(element, view)) && visibleBox(element, view)) ??
+    (SCROLL.test(verticalOverflow(guide, view)) ? guide : null);
+}
+
+/** Include the clipping chain, not just the inner list. In some guide
+ * variants #guide-wrapper is an ancestor of ytmusic-guide-renderer;
+ * in others it lives inside it. A single short ancestor clips every row. */
+function guideContainers(guide: HTMLElement, view: Window): Set<HTMLElement> {
+  const containers = new Set<HTMLElement>([guide]);
+  const scroller = findGuideScroller(guide, view);
+  if (scroller) {
+    let element: HTMLElement | null = scroller;
+    while (element && element !== guide) {
+      if (element === scroller || element.matches(GUIDE_CONTAINER) ||
+          CLIP.test(verticalOverflow(element, view))) containers.add(element);
+      element = element.parentElement;
+    }
+  } else {
+    for (const element of guide.querySelectorAll<HTMLElement>(GUIDE_CONTAINER)) {
+      if (CLIP.test(verticalOverflow(element, view))) containers.add(element);
+    }
+  }
+  let parent = guide.parentElement;
+  while (parent && !parent.matches('ytmusic-app, ytmusic-app-layout, body, html')) {
+    if (parent.matches(GUIDE_CONTAINER)) containers.add(parent);
+    parent = parent.parentElement;
+  }
+  return containers;
 }
 
 export function syncGuideViewport(doc: Document, state: GuideViewportState): void {
   const view = doc.defaultView;
-  const guide = doc.querySelector<HTMLElement>('ytmusic-guide-renderer#guide, ytmusic-guide-renderer');
   const layout = doc.querySelector<HTMLElement>('ytmusic-app-layout#layout');
-  const player = doc.querySelector<HTMLElement>('ytmusic-player-bar');
-  if (!view || !guide || !layout) {
+  if (!view || !layout) {
     clearGuideViewport(state);
     return;
   }
-  const guideRect = guide.getBoundingClientRect();
-  const nextObserved = new Set<Element>([guide, layout]);
-  if (player) nextObserved.add(player);
+  const guides = Array.from(doc.querySelectorAll<HTMLElement>('ytmusic-guide-renderer'));
+  const bars = Array.from(doc.querySelectorAll<HTMLElement>('ytmusic-player-bar'));
+  const nextObserved = new Set<Element>([layout, ...guides, ...bars]);
+  const guide = guides.find((element) => visibleBox(element, view) &&
+    element.getBoundingClientRect().width > 96);
+  const player = bars.find((bar) => visibleBox(bar, view) &&
+    view.getComputedStyle(bar).opacity !== '0' && bar.getAttribute('aria-hidden') !== 'true');
   const expanded = layout.getAttribute('player-ui-state') === 'FULLSCREEN' ||
-    player?.hasAttribute('player-fullscreened') ||
+    bars.some((bar) => bar.hasAttribute('player-fullscreened')) ||
     layout.hasAttribute('data-ytmd-expanded-video') ||
     !!doc.fullscreenElement;
   const next = new Map<HTMLElement, number>();
-  if (!expanded && guideRect.width > 96 && guideRect.height > 0 &&
-      view.getComputedStyle(guide).visibility !== 'hidden') {
+  if (guide && !expanded) {
+    const guideRect = guide.getBoundingClientRect();
     const rect = player?.getBoundingClientRect();
-    const visible = player && rect && rect.height > 0 && rect.top > guideRect.top &&
-      rect.top < view.innerHeight && view.getComputedStyle(player).display !== 'none' &&
-      view.getComputedStyle(player).visibility !== 'hidden' && layout.hasAttribute('player-visible');
-    const bottom = visible ? rect.top : view.innerHeight;
-    const scroller = findGuideScroller(guide, view);
-    const wrapper = guide.querySelector<HTMLElement>('#guide-wrapper');
-    // Fit outer guide and its native viewport only. The wrapper may apply a
-    // second height reservation even when the guide itself is correctly sized.
-    for (const element of new Set([guide, wrapper, scroller])) {
-      if (!element) continue;
+    // Use rendered geometry even when the native player-visible marker is
+    // missing during a page transition. Hidden/offscreen bars don't reserve space.
+    const bottom = rect && rect.top > guideRect.top && rect.top < view.innerHeight
+      ? rect.top : view.innerHeight;
+    for (const element of guideContainers(guide, view)) {
+      if (!visibleBox(element, view)) continue;
       const bounds = element.getBoundingClientRect();
-      if (bounds.height <= 0 || bounds.width <= 0) continue;
       const height = guideViewportHeight(bounds.top, bottom);
       if (height === undefined) continue;
       next.set(element, height);

@@ -35,7 +35,11 @@ test('fits expanded guide and scroll viewport, then restores compact/fullscreen 
   expect(state.observed.has(player)).toBe(true);
   layout.removeAttribute('player-visible');
   syncGuideViewport(doc, state);
+  expect(wrapper.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('854px');
+  (player as HTMLElement).hidden = true;
+  syncGuideViewport(doc, state);
   expect(wrapper.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('934px');
+  (player as HTMLElement).hidden = false;
   layout.setAttribute('player-visible', '');
   layout.setAttribute('data-ytmd-expanded-video', '');
   syncGuideViewport(doc, state);
@@ -49,4 +53,29 @@ test('fits expanded guide and scroll viewport, then restores compact/fullscreen 
   clearGuideViewport(state);
   expect(guide.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('');
   expect(wrapper.querySelector('ytmusic-guide-entry-renderer')?.textContent).toBe('Playlist');
+});
+
+test('fits the outer clipping wrapper as well as an inner scrolling viewport', () => {
+  const window = new Window();
+  const doc = window.document as unknown as Document;
+  Object.defineProperty(window, 'innerHeight', { value: 1080, configurable: true });
+  doc.body.innerHTML = '<ytmusic-app><div id="guide-wrapper" style="overflow:hidden"><ytmusic-guide-renderer id="guide"><div id="clip" style="overflow:hidden"><div id="scroll" style="overflow-y:auto"><ytmusic-guide-entry-renderer>Playlist</ytmusic-guide-entry-renderer></div></div></ytmusic-guide-renderer></div><ytmusic-app-layout id="layout" player-visible><ytmusic-player-bar></ytmusic-player-bar></ytmusic-app-layout></ytmusic-app>';
+  const outer = doc.getElementById('guide-wrapper')!;
+  const guide = doc.getElementById('guide')!;
+  const clip = doc.getElementById('clip')!;
+  const scroll = doc.getElementById('scroll')!;
+  outer.getBoundingClientRect = () => rect(122, 920);
+  guide.getBoundingClientRect = () => rect(122, 920);
+  clip.getBoundingClientRect = () => rect(220, 920);
+  scroll.getBoundingClientRect = () => rect(220, 920);
+  doc.querySelector('ytmusic-player-bar')!.getBoundingClientRect = () => rect(1000, 1080, 1920);
+  const state: GuideViewportState = { fitted: new Set(), observed: new Set() };
+  syncGuideViewport(doc, state);
+  expect(outer.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('878px');
+  expect(clip.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('780px');
+  expect(scroll.style.getPropertyValue('--ytmd-guide-fit-height')).toBe('780px');
+  expect(state.observed.has(outer)).toBe(true);
+  clearGuideViewport(state);
+  expect(outer.hasAttribute('data-ytmd-guide-fit')).toBe(false);
+  expect(scroll.hasAttribute('data-ytmd-guide-fit')).toBe(false);
 });

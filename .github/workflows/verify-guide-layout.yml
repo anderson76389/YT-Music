@@ -1,0 +1,30 @@
+name: Validation de la geometrie du guide
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'src/providers/guide-viewport.ts'
+      - 'src/providers/sidebar-polish.ts'
+      - 'src/music-player.css'
+      - 'src/plugins/in-app-menu/titlebar.css'
+      - 'tools/validation/guide-browser.*'
+      - '.github/workflows/verify-guide-layout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - run: node tools/validation/guide-browser.mjs

@@ -140,8 +140,7 @@ const MountedPanel = (props: PanelProps) => {
             data-ytmd-sub-panel={true}
             ref={(element) => {
               setPanel(element);
-              // Forward the nested UL reference to PanelItem so it can keep
-              // the submenu open when the pointer moves into its portal.
+              // Preserve any consumer ref on the visible panel.
               if (typeof props.ref === 'function') props.ref(element);
             }}
             style={{

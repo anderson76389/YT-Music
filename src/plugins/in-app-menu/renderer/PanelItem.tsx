@@ -160,13 +160,18 @@ export const PanelItem = (props: PanelItemProps) => {
     clearTimeout(hoverTimer);
     clearTimeout(closeTimer);
     clearTimeout(tooltipTimer);
+    closeTimer = undefined;
   };
   const closeSoon = () => {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(() => setOpen(false), 180);
+    if (closeTimer !== undefined) return;
+    closeTimer = setTimeout(() => {
+      closeTimer = undefined;
+      setOpen(false);
+    }, 180);
   };
   const handleHover = () => {
     clearTimeout(closeTimer);
+    closeTimer = undefined;
     if (props.toolTip) tooltipTimer = setTimeout(() => setToolTipOpen(true), 280);
     if (props.type === 'submenu' && !props.disabled && !open()) {
       hoverTimer = setTimeout(() => {
@@ -192,6 +197,7 @@ export const PanelItem = (props: PanelItemProps) => {
       const panelLevel = target.closest<HTMLElement>('ul[data-level]')?.dataset.level;
       if (anchor()?.contains(target) || panelLevel === level || panelLevel?.startsWith(level + '/')) {
         clearTimeout(closeTimer);
+        closeTimer = undefined;
       } else {
         closeSoon();
       }
@@ -200,6 +206,7 @@ export const PanelItem = (props: PanelItemProps) => {
     onCleanup(() => {
       document.removeEventListener('pointerover', onPointerOver);
       clearTimeout(closeTimer);
+      closeTimer = undefined;
     });
   });
   onCleanup(clearTimers);

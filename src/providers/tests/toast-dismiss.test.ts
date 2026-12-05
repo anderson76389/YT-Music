@@ -50,3 +50,17 @@ test('native dismissal does not click Afficher and chooses the actual toast host
   host.removeAttribute('opened');
   expect(toastIsOpen(host)).toBe(false);
 });
+
+test('native close method takes precedence over a notification action', () => {
+  const view = new Window();
+  const doc = view.document as unknown as Document;
+  const host = doc.createElement('tp-yt-paper-toast') as HTMLElement & { opened: boolean; close: () => void };
+  doc.body.append(host);
+  host.opened = true;
+  let closed = 0;
+  host.close = () => { closed++; host.opened = false; };
+  expect(toastIsOpen(host)).toBe(true);
+  expect(dismissNativeToast(host)).toBe(true);
+  expect(closed).toBe(1);
+  expect(toastIsOpen(host)).toBe(false);
+});

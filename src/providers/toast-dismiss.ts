@@ -12,10 +12,12 @@ type NativeToast = HTMLElement & { opened?: boolean; close?: () => void; hide?: 
 export function toastIsOpen(toast: NativeToast): boolean {
   if (!toast.isConnected || toast.hidden || toast.getAttribute('aria-hidden') === 'true') return false;
   if (typeof toast.opened === 'boolean') return toast.opened;
-  if (toast.matches(TOAST)) return toast.hasAttribute('opened') || toast.classList.contains('paper-toast-open') ||
-    toast.getAttribute('aria-hidden') === 'false';
+  if (toast.hasAttribute('opened') || toast.classList.contains('paper-toast-open') ||
+      toast.getAttribute('aria-hidden') === 'false') return true;
+  if (toast.matches('tp-yt-paper-toast, yt-paper-toast')) return false;
   const style = toast.ownerDocument.defaultView?.getComputedStyle(toast);
-  return !!toast.getClientRects().length && style?.display !== 'none' && style?.visibility !== 'hidden';
+  return !!toast.getClientRects().length && style?.display !== 'none' &&
+    (style?.visibility !== 'hidden' || toast.hasAttribute('data-ytmd-toast-dismissed'));
 }
 
 export function dismissNativeToast(toast: NativeToast): boolean {
@@ -97,17 +99,21 @@ export function setupToastDismiss(doc: Document = document): () => void {
     for (const record of records) {
       for (const node of record.addedNodes) if (node.nodeType === 1) collect(node as Element);
     }
-    for (const [toast, watcher] of observed) {
-      if (!toast.isConnected) { watcher.disconnect(); deadline.cancel(toast); observed.delete(toast); }
+    if (records.some((record) => record.removedNodes.length > 0)) {
+      for (const [toast, watcher] of observed) {
+        if (!toast.isConnected) { watcher.disconnect(); deadline.cancel(toast); observed.delete(toast); }
+      }
     }
   });
   const onOpened = (event: Event) => {
     if (!(event.target instanceof Element)) return;
+    // Ignore overlay-open events emitted by nested buttons/dialogs.
+    if (!event.target.matches(SELECTOR)) return;
     const toast = toastHost(event.target);
     if (toast) { register(toast); sync(toast, true); }
   };
   const onClosed = (event: Event) => {
-    if (!(event.target instanceof Element)) return;
+    if (!(event.target instanceof Element) || !event.target.matches(SELECTOR)) return;
     const toast = toastHost(event.target);
     if (toast) { deadline.cancel(toast); toast.removeAttribute('data-ytmd-toast-dismissed'); }
   };

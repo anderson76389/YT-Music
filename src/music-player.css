@@ -295,3 +295,10 @@ ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:
     transition: none;
   }
 }
+
+/* Last-resort dismissal for a native notification without a close method.
+ * The controller resets this marker when a different notification opens. */
+[data-ytmd-toast-dismissed] {
+  visibility: hidden !important;
+  pointer-events: none !important;
+}

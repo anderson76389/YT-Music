@@ -30,3 +30,9 @@ Ne pas désactiver l'antivirus ni l'accélération matérielle par défaut. Les 
 - Historique : seuls les libellés de jours déterminables deviennent des dates. Les groupes semaine/mois sans date individuelle restent ceux du compte Google.
 - Tester le survol et l'accès clavier des commandes en vidéo agrandie, puis vérifier leur retour normal en audio et dans les listes.
 - Sur Windows avec masquage automatique activé, maximiser la fenêtre, amener la souris au bord inférieur, tester la restauration, un autre écran et le plein écran explicite. Le correctif ne change pas les réglages système.
+
+## Notifications, en-tête transparent et menus
+- Ajouter/retirer un titre : la notification doit disparaître au bout de 3 secondes ; une nouvelle action dispose de son propre délai, « Afficher » et la fermeture restent utilisables.
+- Activer Lecteur transparent (avec et sans thème de couleur d'album) : vérifier le raccord titre/navigation/guide, sans trait opaque ni rognage d'Accueil.
+- Ouvrir puis fermer Plugins et parcourir ses sous-menus rapidement ; contrôler les coches, les clics et le déplacement vers les sous-menus. Les observateurs de positionnement et infobulles ne sont montés que si nécessaires.
+- Vérifier le temps de rendu et les images perdues avec DevTools Performance sur une longue liste. Objectif 60 images/s (16,7 ms par image), à mesurer sur le PC réel, pas une garantie du build.

@@ -8,8 +8,6 @@ ytmusic-app-layout {
   overflow: auto scroll;
   height: calc(100vh - var(--menu-bar-height, 36px));
 
-  /* fixes laggy list scrolling in large playlists */
-  backface-visibility: hidden;
 }
 ytmusic-app-layout#layout {
   --ytmusic-nav-bar-offset: 0px;
@@ -86,9 +84,10 @@ html {
   scrollbar-color: unset;
 }
 
-/* fixes scrollbar lagging behind in large playlists */
+/* Do not allocate a compositor layer for every song in long lists.
+ * Chromium promotes actual animations when needed. */
 ytmusic-browse-response .ytmusic-responsive-list-item-renderer {
-  will-change: transform;
+  will-change: auto;
 }
 
 /* fix fullscreen style */
@@ -98,4 +97,25 @@ ytmusic-player[player-ui-state='FULLSCREEN'] {
 
 ytmusic-guide-renderer {
   padding-top: 24px !important;
+}
+
+@keyframes ytmd-menu-open {
+  from { opacity: 0; transform: translateY(-2px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ul[data-ytmd-sub-panel] { animation: none !important; }
+}
+
+/* Leave a little room for the first native navigation entry instead of
+ * letting the fixed header clip its rounded highlight. */
+body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app,
+body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #mini-guide-spacer.ytmusic-app {
+  margin-top: calc(var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 32px) + 8px) !important;
+}
+@media (max-width: 935px) {
+  body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app {
+    margin-top: calc(var(--menu-bar-height, 32px) + 8px) !important;
+  }
 }

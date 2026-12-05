@@ -196,11 +196,27 @@ export const TitleBar = (props: TitleBarProps) => {
   const [ignoreTransition, setIgnoreTransition] = createSignal(false);
   const [openTarget, setOpenTarget] = createSignal<HTMLElement | null>(null);
   const [menu, setMenu] = createSignal<MenuSnapshot | null>(null);
-  const [mouseY, setMouseY] = createSignal(0);
+  const [pointerNearTop, setPointerNearTop] = createSignal(true);
 
   const [data, { refetch }] = createResource(
     async () => (await props.ipc.invoke('get-menu')) as MenuSnapshot | null,
   );
+  // Coalesce overlapping refresh messages from main and menu actions.
+  let pendingRefresh: Promise<void> | undefined;
+  let needsRefresh = false;
+  const refreshSnapshot = (): Promise<void> => {
+    needsRefresh = true;
+    if (!pendingRefresh) {
+      pendingRefresh = (async () => {
+        do {
+          needsRefresh = false;
+          await refetch();
+          setMenu(data() ?? null);
+        } while (needsRefresh);
+      })().finally(() => { pendingRefresh = undefined; });
+    }
+    return pendingRefresh;
+  };
   const [isMaximized, { refetch: refetchMaximize }] = createResource(
     async () =>
       (await props.ipc.invoke('window-is-maximized')) as Promise<boolean>,
@@ -228,26 +244,28 @@ export const TitleBar = (props: TitleBarProps) => {
     // Le processus principal a déjà reconstruit le menu Electron à partir
     // du fichier de configuration. Relire TOUT le menu, pas un ancien ID de
     // commande : les identifiants changent lorsque des sous-menus sont ajoutés.
-    await refetch();
-    setMenu(data() ?? null);
+    await refreshSnapshot();
   };
 
   const listener = (e: MouseEvent) => {
-    setMouseY(e.clientY);
+    setPointerNearTop(e.clientY < 32);
+  };
+  const onOutsideClick = (e: MouseEvent) => {
+    if (e.target instanceof Element &&
+        !e.target.closest('nav[data-ytmd-main-panel], ul[data-ytmd-sub-panel]')) {
+      setOpenTarget(null);
+    }
   };
 
   onMount(() => {
     props.ipc.on('close-all-in-app-menu-panel', async () => {
       setIgnoreTransition(true);
-      setMenu(null);
-      await refetch();
-      setMenu(data() ?? null);
+      setOpenTarget(null);
       setIgnoreTransition(false);
     });
     props.ipc.on('refresh-in-app-menu', async () => {
       setIgnoreTransition(true);
-      await refetch();
-      setMenu(data() ?? null);
+      await refreshSnapshot();
       setIgnoreTransition(false);
     });
     props.ipc.on('toggle-in-app-menu', () => {
@@ -261,30 +279,9 @@ export const TitleBar = (props: TitleBarProps) => {
     props.ipc.on('window-maximize', refetchMaximize);
     props.ipc.on('window-unmaximize', refetchMaximize);
 
-    // close menu when the outside of the panel or sub-panel is clicked
-    document.body.addEventListener('click', (e) => {
-      if (
-        e.target instanceof HTMLElement &&
-        !(
-          e.target.closest('nav[data-ytmd-main-panel]') ||
-          e.target.closest('ul[data-ytmd-sub-panel]')
-        )
-      ) {
-        setOpenTarget(null);
-      }
-    });
-
-    // tracking mouse position
-    window.addEventListener('mousemove', listener);
-    const ytmusicAppLayout = document.querySelector<HTMLElement>('#layout');
-    ytmusicAppLayout?.addEventListener('scroll', () => {
-      const scrollValue = ytmusicAppLayout.scrollTop;
-      if (scrollValue > 20) {
-        ytmusicAppLayout.classList.add('content-scrolled');
-      } else {
-        ytmusicAppLayout.classList.remove('content-scrolled');
-      }
-    });
+    document.body.addEventListener('click', onOutsideClick);
+    // Only react when crossing the threshold, not on each mouse pixel.
+    window.addEventListener('mousemove', listener, { passive: true });
   });
 
   createEffect(() => {
@@ -295,13 +292,14 @@ export const TitleBar = (props: TitleBarProps) => {
 
   onCleanup(() => {
     window.removeEventListener('mousemove', listener);
+    document.body.removeEventListener('click', onOutsideClick);
   });
 
   return (
     <nav
       class={titleStyle()}
       data-macos={props.isMacOS}
-      data-show={mouseY() < 32}
+      data-show={pointerNearTop()}
       data-ytmd-main-panel={true}
       id={'ytmd-title-bar-main-panel'}
     >
@@ -384,13 +382,13 @@ export const TitleBar = (props: TitleBarProps) => {
                     data-length={data()?.items.length}
                     onClick={handleClick}
                     ref={setAnchor}
-                    selected={openTarget() === anchor()}
+                    selected={!!anchor() && openTarget() === anchor()}
                     text={item().label}
                   />
                   <Panel
                     anchor={anchor()}
                     offset={{ mainAxis: 8 }}
-                    open={openTarget() === anchor()}
+                    open={!!anchor() && openTarget() === anchor()}
                     placement={'bottom-start'}
                   >
                     <PanelRenderer

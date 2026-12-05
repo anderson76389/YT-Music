@@ -20,6 +20,7 @@ import {
 import { startingPages } from './providers/extracted-data';
 import { setupSongInfo } from './providers/song-info-front';
 import { setupSidebarPolish } from './providers/sidebar-polish';
+import { setupToastDismiss } from './providers/toast-dismiss';
 import { setupHistoryPolish } from './providers/history-polish';
 import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
@@ -476,6 +477,7 @@ const main = async () => {
   // Navigation is independent from playback and plugin initialization.
   setupSidebarPolish();
   setupHistoryPolish();
+  setupToastDismiss();
   window.ipcRenderer.on('ytmd:appearance-settings-changed', updateSettingsAppearance);
   updateSettingsAppearance();
 

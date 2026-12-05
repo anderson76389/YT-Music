@@ -24,3 +24,9 @@ Le CSV agrège les processus portant le nom de YT Music. Le premier échantillon
 7. Contrôler que la source de mise à jour reste le dépôt YT-Music ; YouTube/Google demeurent nécessaires au streaming et à la synchronisation.
 
 Ne pas désactiver l'antivirus ni l'accélération matérielle par défaut. Les chiffres cibles de CPU, RAM et démarrage ne sont pas des résultats mesurés.
+
+## Historique, clips et barre des tâches
+- Paramètres → Qualité des clips vidéo : meilleur flux visuel natif par défaut, plafonds 144p–2160p ou automatique ; le service peut proposer moins, l'audio seul n'est pas modifié.
+- Historique : seuls les libellés de jours déterminables deviennent des dates. Les groupes semaine/mois sans date individuelle restent ceux du compte Google.
+- Tester le survol et l'accès clavier des commandes en vidéo agrandie, puis vérifier leur retour normal en audio et dans les listes.
+- Sur Windows avec masquage automatique activé, maximiser la fenêtre, amener la souris au bord inférieur, tester la restauration, un autre écran et le plein écran explicite. Le correctif ne change pas les réglages système.

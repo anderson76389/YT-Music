@@ -48,6 +48,7 @@ import {
 } from '@/providers/protocol-handler';
 import { setupSongInfo } from '@/providers/song-info';
 import { setupWindowsThumbnailControls } from '@/providers/windows-thumbnail-controls';
+import { setupWindowsTaskbarEdge } from '@/providers/windows-taskbar-edge';
 import { openMiniPlayer, setupMiniPlayer } from '@/providers/mini-player';
 import { setUpTray } from '@/tray';
 import { LoggerPrefix } from '@/utils';
@@ -448,6 +449,9 @@ const initHook = async (win: BrowserWindow) => {
     ) {
       win.webContents.send('ytmd:appearance-settings-changed');
     }
+    if (nextOptions.videoQuality !== previousOptions.videoQuality) {
+      win.webContents.send('ytmd:video-quality-changed');
+    }
     if (nextOptions.autoUpdates !== previousOptions.autoUpdates) {
       scheduleUpdateCheck(win, nextOptions.autoUpdates === true);
     }
@@ -617,6 +621,7 @@ async function createMainWindow() {
   };
 
   const win = new BrowserWindow(electronWindowSettings);
+  if (is.windows() && useInlineMenu) setupWindowsTaskbarEdge(win);
   traceStartup('window-created', String(win.id));
   if (smokeOutputPath) {
     win.webContents.on('did-start-loading', () => traceStartup('did-start-loading'));

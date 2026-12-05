@@ -1,0 +1,134 @@
+import { chooseVideoQuality, normalizeVideoQuality } from './video-quality';
+
+import type { MusicPlayer } from '@/types/music-player';
+
+/** Don't request video qualities for audio-only tracks or a hidden clip. */
+export function isVisualPlayback(doc: Document, api: MusicPlayer): boolean {
+  const details = api.getPlayerResponse()?.videoDetails;
+  if (!details || details.musicVideoType === 'MUSIC_VIDEO_TYPE_ATV') return false;
+  const video = doc.querySelector<HTMLVideoElement>('video');
+  if (!video || video.videoWidth === 0) return false;
+  const player = doc.querySelector('ytmusic-player');
+  const songVideo = doc.querySelector<HTMLElement>('#song-video');
+  if (player?.getAttribute('playback-mode') === 'ATV_PREFERRED' ||
+      doc.body?.classList.contains('video-toggle-force-hide')) return false;
+  if (songVideo && doc.defaultView?.getComputedStyle(songVideo).display === 'none') return false;
+  return true;
+}
+
+/** One event-driven controller, with a bounded retry for newly loaded streams. */
+export function setupVideoPresentation(api: MusicPlayer, doc: Document = document): () => void {
+  let frame: number | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let retries = 0;
+  let applied: string | undefined;
+  let activeId: string | undefined;
+  let preference = normalizeVideoQuality(window.mainConfig.get('options.videoQuality'));
+  let layout: HTMLElement | null = null;
+  let observedPlayer: Element | null = null;
+  let observedBar: Element | null = null;
+  let observedSongVideo: Element | null = null;
+  let observedLayout: Element | null = null;
+  const observer = new MutationObserver(() => schedule());
+
+  const clearRetry = () => {
+    if (retry !== undefined) clearTimeout(retry);
+    retry = undefined;
+  };
+
+  const update = () => {
+    const nextLayout = doc.querySelector<HTMLElement>('ytmusic-app-layout#layout');
+    const player = doc.querySelector('ytmusic-player');
+    const bar = doc.querySelector('ytmusic-player-bar');
+    const songVideo = doc.querySelector('#song-video');
+    if (nextLayout !== observedLayout || player !== observedPlayer || bar !== observedBar || songVideo !== observedSongVideo) {
+      observer.disconnect();
+      observedLayout = nextLayout;
+      observedPlayer = player;
+      observedBar = bar;
+      observedSongVideo = songVideo;
+      if (nextLayout) observer.observe(nextLayout, { attributeFilter: ['player-ui-state', 'player-page-open', 'player-visible'] });
+      if (player) observer.observe(player, { attributeFilter: ['playback-mode', 'video-mode', 'player-ui-state'] });
+      if (bar) observer.observe(bar, { attributeFilter: ['player-fullscreened'] });
+      if (songVideo) observer.observe(songVideo, { attributeFilter: ['style', 'hidden'] });
+    }
+    if (layout && layout !== nextLayout) layout.removeAttribute('data-ytmd-expanded-video');
+    layout = nextLayout;
+    try {
+      const videoId = api.getPlayerResponse()?.videoDetails?.videoId;
+      if (videoId !== activeId) {
+        activeId = videoId;
+        applied = undefined;
+        retries = 0;
+        clearRetry();
+      }
+      const visual = isVisualPlayback(doc, api);
+      const state = layout?.getAttribute('player-ui-state');
+      const expanded = !!(layout?.hasAttribute('player-page-open') ||
+        state === 'PLAYER_PAGE_OPEN' || state === 'FULLSCREEN' ||
+        bar?.hasAttribute('player-fullscreened') || doc.fullscreenElement);
+      layout?.toggleAttribute('data-ytmd-expanded-video', visual && expanded);
+      if (!visual || !videoId) {
+        applied = undefined;
+        clearRetry();
+        return;
+      }
+
+      // Never poll for the entire duration of a song. Only retry at startup
+      // when the native player has not yet exposed the available qualities.
+      const levels = api.getAvailableQualityLevels?.() ?? [];
+      const target = chooseVideoQuality(levels, preference);
+      // Auto clears any previously selected range without forcing a resolution.
+      const requested = preference === 'auto' ? 'auto' : target;
+      if (!requested) {
+        if (retry === undefined && retries < 4) {
+          retries++;
+          retry = setTimeout(() => { retry = undefined; schedule(); }, 650);
+        }
+        return;
+      }
+      const key = videoId + ':' + preference + ':' + requested;
+      if (key === applied) return;
+      api.setPlaybackQualityRange(requested);
+      api.setPlaybackQuality(requested);
+      applied = key;
+      clearRetry();
+    } catch {
+      // The native player can replace its media/API during a navigation.
+      // Keep playback untouched and try again on the next native event.
+    }
+  };
+
+  const schedule = () => {
+    if (frame !== undefined) return;
+    frame = requestAnimationFrame(() => { frame = undefined; update(); });
+  };
+  const onMedia = (event: Event) => {
+    if (event.target instanceof HTMLVideoElement) schedule();
+  };
+  const onData = () => schedule();
+  const onPreference = () => {
+    preference = normalizeVideoQuality(window.mainConfig.get('options.videoQuality'));
+    applied = undefined;
+    retries = 0;
+    clearRetry();
+    schedule();
+  };
+  for (const name of ['loadedmetadata', 'playing', 'resize', 'emptied']) doc.addEventListener(name, onMedia, true);
+  doc.addEventListener('fullscreenchange', schedule);
+  doc.addEventListener('videodatachange', onData);
+  window.addEventListener('yt-navigate-finish', schedule);
+  window.ipcRenderer.on('ytmd:video-quality-changed', onPreference);
+  schedule();
+  return () => {
+    clearRetry();
+    observer.disconnect();
+    if (frame !== undefined) cancelAnimationFrame(frame);
+    for (const name of ['loadedmetadata', 'playing', 'resize', 'emptied']) doc.removeEventListener(name, onMedia, true);
+    doc.removeEventListener('fullscreenchange', schedule);
+    doc.removeEventListener('videodatachange', onData);
+    window.removeEventListener('yt-navigate-finish', schedule);
+    window.ipcRenderer.removeListener('ytmd:video-quality-changed', onPreference);
+    layout?.removeAttribute('data-ytmd-expanded-video');
+  };
+}

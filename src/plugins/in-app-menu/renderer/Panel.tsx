@@ -9,7 +9,6 @@ import { useFloating } from 'solid-floating-ui';
 import { createSignal, type JSX, Show, splitProps, mergeProps } from 'solid-js';
 import { Portal } from 'solid-js/web';
 import { css } from 'solid-styled-components';
-import { Transition } from 'solid-transition-group';
 
 import { cacheNoArgs } from '@/providers/decorators';
 
@@ -43,29 +42,9 @@ const panelStyle = cacheNoArgs(
       0 2px 8px rgba(0, 0, 0, 0.2);
 
     transform-origin: var(--origin-x, 50%) var(--origin-y, 50%);
+    animation: ytmd-menu-open 110ms ease-out both;
   `,
 );
-
-const animationStyle = cacheNoArgs(() => ({
-  enter: css`
-    opacity: 0;
-    transform: scale(0.9);
-  `,
-  enterActive: css`
-    transition:
-      opacity 0.225s cubic-bezier(0.33, 1, 0.68, 1),
-      transform 0.225s cubic-bezier(0.33, 1, 0.68, 1);
-  `,
-  exitTo: css`
-    opacity: 0;
-    transform: scale(0.9);
-  `,
-  exitActive: css`
-    transition:
-      opacity 0.225s cubic-bezier(0.32, 0, 0.67, 0),
-      transform 0.225s cubic-bezier(0.32, 0, 0.67, 0);
-  `,
-}));
 
 export type Placement =
   | 'top'
@@ -88,7 +67,14 @@ export type PanelProps = JSX.HTMLAttributes<HTMLUListElement> & {
   placement?: Placement;
   offset?: OffsetOptions;
 };
-export const Panel = (props: PanelProps) => {
+// Positioning observers only exist while this panel is actually visible.
+export const Panel = (props: PanelProps) => (
+  <Show when={props.open && props.anchor}>
+    <MountedPanel {...props} />
+  </Show>
+);
+
+const MountedPanel = (props: PanelProps) => {
   const [elements, local, leftProps] = splitProps(
     mergeProps({ placement: 'bottom' }, props),
     ['anchor', 'children'],
@@ -148,14 +134,6 @@ export const Panel = (props: PanelProps) => {
 
   return (
     <Portal>
-      <Transition
-        appear
-        enterActiveClass={animationStyle().enterActive}
-        enterClass={animationStyle().enter}
-        exitActiveClass={animationStyle().exitActive}
-        exitToClass={animationStyle().exitTo}
-      >
-        <Show when={local.open}>
           <ul
             {...leftProps}
             class={panelStyle()}
@@ -175,8 +153,6 @@ export const Panel = (props: PanelProps) => {
           >
             {elements.children}
           </ul>
-        </Show>
-      </Transition>
     </Portal>
   );
 };

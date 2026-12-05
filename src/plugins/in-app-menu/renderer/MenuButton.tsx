@@ -16,7 +16,7 @@ const menuStyle = cacheNoArgs(
     border-radius: 4px;
 
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+    transition: background-color 100ms ease, scale 100ms ease;
 
     &:hover {
       background-color: rgba(255, 255, 255, 0.1);

@@ -114,3 +114,33 @@ body.transparent-player {
     background-color: var(--ytmd-transparent-player-transparent-background);
   }
 }
+
+/* The native navbar and the titlebar share one continuous glass surface.
+ * Apply even when Album Color Theme is enabled (which intentionally omits
+ * the older transparent-player class). The body already supplies the tint. */
+body.transparent-background-color ytmusic-app-layout#layout ytmusic-nav-bar,
+body.transparent-background-color ytmusic-app-layout#layout [slot='nav-bar'],
+body.transparent-background-color ytmusic-app-layout#layout #nav-bar-background,
+body.transparent-background-color nav[data-ytmd-main-panel] {
+  background: transparent !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+}
+body.transparent-background-color ytmusic-app-layout#layout #nav-bar-divider {
+  display: none !important;
+}
+body.transparent-background-color.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background {
+  top: 0 !important;
+  height: calc(var(--ytmusic-nav-bar-height, 90px) + var(--menu-bar-height, 32px)) !important;
+}
+body.transparent-background-color.transparent-player-backdrop-filter.ytmd-inline-menu #ytmd-title-bar-main-panel {
+  backdrop-filter: none !important;
+}
+body.transparent-background-color.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background {
+  backdrop-filter: var(--ytmd-transparent-player-backdrop-blur) !important;
+}
+body.transparent-background-color ytmusic-app #guide-wrapper,
+body.transparent-background-color ytmusic-app #mini-guide-background {
+  background: transparent !important;
+  border: 0 !important;
+}

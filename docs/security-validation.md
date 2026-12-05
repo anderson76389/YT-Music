@@ -2,7 +2,7 @@
 
 Audit initial sur la version 3.12.157 : 10 avis faibles, 40 moderes, 40 eleves et 2 critiques. Ces avis du registre ne prouvent pas qu'une faille est atteignable dans l'application. Le rapport pnpm inclut notamment Electron via les dependances peer, ainsi que des composants utilises pour les tests et la compilation.
 
-Mise a jour ciblee des versions directes (Electron reste dans la branche 42), et des versions transitives dans leur branche majeure actuelle. Deepmerge TS et Happy DOM exigent une version majeure corrigee : tester la compatibilite avant fusion. Les outils de test et d'inspection Happy DOM et serve sont places en devDependencies, sous reserve de la verification des imports. Aucun plugin, reglage ou service de lecture n'est supprime.
+Mise a jour ciblee des versions directes (Electron reste dans la branche 42), et des versions transitives dans leur branche majeure actuelle. Deepmerge TS et Happy DOM exigent une version majeure corrigee : tester la compatibilite avant fusion. Le controle des imports a confirme que Happy DOM est charge par le telechargeur : il reste en dependencies, dans la version corrigee. Seul serve (outil d'inspection de Vite) est deplace en devDependencies, apres controle des imports. Aucun plugin, reglage ou service de lecture n'est supprime.
 
 - Les versions sont derivees des seuils indiques dans le rapport d'audit GitHub Actions 47468714945.
 - Le verrou doit etre genere par le gestionnaire de paquets a partir du registre, jamais modifie avec des empreintes inventees.

@@ -30,10 +30,12 @@ jobs:
       - name: Verifier les usages des outils reserves aux tests
         shell: pwsh
         run: |
-          $matches = @(git grep -n -E "['\x22]happy-dom(['\x22]|/)|['\x22]serve['\x22]" -- src vite-plugins)
+          # Happy DOM is also loaded by the downloader; keep it in production.
+          git grep -n -F "happy-dom" -- src
+          $matches = @(git grep -n -E "['\x22]serve['\x22]" -- src vite-plugins)
           $runtime = @($matches | Where-Object { $_ -notmatch '(^|/)tests?/|\.test\.|\.spec\.' })
           if ($runtime.Count -gt 0) { $runtime | Write-Host; throw 'Verifier les imports runtime avant de deplacer une dependance' }
-          Write-Host "Imports test uniquement: $($matches.Count)"
+          Write-Host "Imports runtime de serve : $($runtime.Count)"
       - name: Resoudre les versions exactes sans executer de scripts npm
         shell: pwsh
         run: |

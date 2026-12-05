@@ -1,0 +1,15 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>
+html,body{margin:0;color:white;background:#242424;font:14px Arial}
+ytmusic-app,ytmusic-app-layout,ytmusic-nav-bar,ytmusic-player-bar,ytmusic-shelf-renderer,ytmusic-responsive-list-item-renderer{display:block}
+ytmusic-app-layout#layout{position:relative}
+#nav-bar-background{position:fixed;left:0;right:0;height:90px;background:#111;z-index:1}
+ytmusic-nav-bar{position:fixed;top:32px;left:0;right:0;height:90px;background:#111;z-index:2;border-bottom:1px solid #fff}
+ytmusic-player-bar{position:fixed;bottom:0;left:0;right:0;height:70px;background:#555;z-index:3}
+#player-bar-background{position:fixed;bottom:0;height:70px;background:#555}
+#outside{position:fixed;right:20px;bottom:120px;z-index:4}
+ytmusic-responsive-list-item-renderer{height:56px;padding-left:8px;box-sizing:border-box}
+tp-yt-paper-toast{position:fixed;bottom:85px;left:12px;padding:12px;background:white;color:black;z-index:20000000}
+</style></head>
+<body class="transparent-background-color transparent-player-backdrop-filter ytmd-inline-menu">
+<ytmusic-app is-bauhaus-sidenav-enabled><ytmusic-app-layout id="layout"><div id="nav-bar-background"></div><ytmusic-nav-bar slot="nav-bar">YouTube Music</ytmusic-nav-bar><div id="content"></div><div id="player-bar-background"></div><ytmusic-player-bar>Lecture</ytmusic-player-bar></ytmusic-app-layout></ytmusic-app>
+<button id="outside">Fermer le menu</button><div id="mount"></div><script type="module" src="./fixture.tsx"></script></body></html>

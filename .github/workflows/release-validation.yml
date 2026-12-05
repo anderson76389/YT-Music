@@ -1,0 +1,94 @@
+name: Validation approfondie v3.12.157 (sans publication)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'tools/validation/**'
+      - '.github/workflows/release-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser-and-audit:
+    name: Interface Chromium et audit des dependances
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - name: Installer les dependances verrouillees
+        run: pnpm install --frozen-lockfile
+      - name: Audit production (rapport distinct)
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          pnpm audit --prod --json | Out-File -Encoding utf8 dependency-audit.json
+          $code = $LASTEXITCODE
+          node tools/validation/audit-summary.mjs
+          Write-Host "Code audit pnpm : $code"
+          exit $code
+      - name: Conserver le rapport audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-audit-v3.12.157
+          path: dependency-audit.json
+          if-no-files-found: warn
+      - name: Installer Chromium Playwright
+        run: pnpm exec playwright install chromium
+      - name: Tester les composants reels sur donnees locales
+        run: node tools/validation/browser.mjs
+      - name: Conserver le rapport navigateur
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-validation-v3.12.157
+          path: browser-validation.json
+          if-no-files-found: warn
+  published-executables:
+    name: Fichiers publies, installation Setup et demarrage
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Telecharger exactement la version publiee
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release download v3.12.157 --repo "$env:GITHUB_REPOSITORY" --pattern '*.exe' --pattern 'latest.yml' --dir release-test
+          if ($LASTEXITCODE -ne 0) { throw 'Telechargement impossible' }
+      - name: Verifier les SHA256 et le manifeste de mise a jour
+        shell: pwsh
+        run: |
+          $expected = @{
+            'YT-Music-Setup-Windows-x64.exe' = '714a88772b8be63bc42e58d6795f3ecd7fbf02f69ec30d7736c7386dc0f10171'
+            'YT-Music-Portable-Windows-x64.exe' = 'af9cefecf73ee13fefbb9bbd4065560fa16fd39402923e8c13ba81b194452505'
+            'latest.yml' = 'f7503d5c96ee69f26d4c87ff840dc0cad7da568fc4c1e2a5f5291231f10fb36e'
+          }
+          foreach ($name in $expected.Keys) {
+            $file = Join-Path release-test $name
+            $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected[$name]) { throw "SHA256 incorrect : $name" }
+            Write-Host "SHA256 valide : $name"
+          }
+          $manifest = Get-Content release-test/latest.yml -Raw
+          if ($manifest -notmatch 'version:\s*3\.12\.157') { throw 'Version manifeste incorrecte' }
+          $sha512 = [Convert]::ToBase64String([Convert]::FromHexString((Get-FileHash -LiteralPath 'release-test/YT-Music-Setup-Windows-x64.exe' -Algorithm SHA512).Hash))
+          if (-not $manifest.Contains($sha512)) { throw 'SHA512 du Setup incorrect' }
+      - name: Installer, tester, redemarrer et desinstaller
+        shell: pwsh
+        run: .\tools\validation\published-windows.ps1
+      - name: Conserver les rapports Windows
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: published-windows-v3.12.157
+          path: release-test/*.json
+          if-no-files-found: warn

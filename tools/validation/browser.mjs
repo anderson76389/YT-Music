@@ -17,6 +17,7 @@ try{
   await page.waitForFunction(()=>!!window.validation);
   const menu=page.locator('nav[data-ytmd-main-panel]').getByText('Plugins',{exact:true});
   const panels=page.locator('ul[data-ytmd-sub-panel]');
+  page.setDefaultTimeout(8000);
   const outside=page.locator('#outside');
   await check('menu ferme sans panneaux caches',async()=>{await menu.waitFor();assert.equal(await panels.count(),0);});
   await check('31 plugins, ouverture, fermeture et rafraichissement',async()=>{
@@ -27,6 +28,7 @@ try{
     await outside.click();await menu.click();await panels.first().getByText('Plugin 1',{exact:true}).waitFor();await outside.click();
   });
   await check('sous-menu ouvert, action et fermeture sans panneau residuel',async()=>{
+    if(await panels.count()) await outside.click();
     await menu.click();const nested=panels.first().getByText('Réglages plugin',{exact:true});await nested.hover();await page.getByText('Option test',{exact:true}).waitFor({state:'visible'});assert.equal(await panels.count(),2);await page.getByText('Option test',{exact:true}).click();await outside.click();await panels.first().waitFor({state:'detached'});
   });
   await check('notification 3 secondes et nouvel affichage',async()=>{

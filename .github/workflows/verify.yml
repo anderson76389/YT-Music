@@ -40,19 +40,20 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Auditer les vulnérabilités des dépendances de production
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        id: audit
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation') }}
         continue-on-error: true
         shell: pwsh
         run: |
           pnpm audit --prod --json | Out-File -Encoding utf8 dependency-audit.json
           $auditExit = $LASTEXITCODE
-          if ($auditExit -ne 0) {
-            Write-Warning 'Audit npm : des vulnérabilités ou une erreur réseau doivent être examinées.'
-          }
+          node tools/security-audit-summary.mjs
+          $summaryExit = $LASTEXITCODE
+          if ($summaryExit -ne 0) { exit $summaryExit }
           exit $auditExit
 
       - name: Conserver le rapport de sécurité
-        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation')) }}
         uses: actions/upload-artifact@v4
         with:
           name: dependency-security-audit
@@ -92,6 +93,10 @@ jobs:
           Write-Warning 'Le depot contient des fichiers historiques non formates. Ceci ne bloque pas les tests ni la compilation.'
           "### Formatage a traiter" >> $env:GITHUB_STEP_SUMMARY
           "Les fichiers existants ne passent pas encore \`pnpm format:check\`. Le formatage reste visible dans les journaux mais n'est plus une erreur de compilation." >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Exiger un audit valide et sans avis sur la branche de securite
+        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation' && steps.audit.outcome != 'success' }}
+        run: exit 1
 
       - name: Signaler les erreurs de code et de compilation
         if: ${{ always() && (steps.lint.outcome == 'failure' || steps.typecheck.outcome == 'failure' || steps.tests.outcome == 'failure' || steps.build.outcome == 'failure') }}

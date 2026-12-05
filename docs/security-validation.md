@@ -6,7 +6,7 @@ Mise a jour ciblee des versions directes (Electron reste dans la branche 42), et
 
 - Les versions sont derivees des seuils indiques dans le rapport d'audit GitHub Actions 47468714945.
 - Le verrou doit etre genere par le gestionnaire de paquets a partir du registre, jamais modifie avec des empreintes inventees.
-- Le workflow temporaire de regeneration est reserve a cette branche et doit etre supprime avant fusion.
+- Le workflow temporaire de regeneration a produit le verrou c40807a90e693d5cba45d2632577fea7d136ec86 et a ete retire. Les validations suivantes n'ont aucun droit de publication.
 - Un nouvel audit, TypeScript, les tests, la compilation Electron, et une verification du portable Windows sont necessaires avant publication.
 - Ne pas interpreter une erreur reseau ou un audit non lisible comme une absence de vulnerabilite.
 - L'audit ne remplace ni une revue des permissions Electron ni les tests avec un vrai compte et le materiel de l'utilisateur.

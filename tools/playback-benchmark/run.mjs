@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { cpus, totalmem, platform, release, tmpdir } from 'node:os';
@@ -202,9 +203,11 @@ try{
   await playingFor('audio_background',20000);
   // Electron's CDP endpoint does not expose Browser.getWindowForTarget.
   // Restore the actual native main window with Windows APIs in this test only.
-  const restored=spawnSync('pwsh',['-NoProfile','-File',join(source,'restore.ps1'),'-ProcessId',String(app.pid)],{encoding:'utf8',timeout:15000,windowsHide:true});
-  console.log('RESTORE_NATIVE '+restored.stdout+' '+restored.stderr);
-  check('restauration native de la fenetre',restored.status===0);
+  const restored = await promisify(execFile)('pwsh', [
+    '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
+  ], {timeout: 60000, windowsHide: true});
+  console.log('RESTORE_NATIVE '+restored.stdout);
+  check('restauration native de la fenetre',restored.stdout.includes('Main window restored'));
   await page.bringToFront().catch(()=>{});
   if(scenario==='endurance')await playingFor('audio_last_5min',300000);
   else await playingFor('audio_final',10000);

@@ -28,11 +28,11 @@ window.ipcRenderer.on(
 const srcChangedEvent = new CustomEvent('peard:src-changed');
 
 export const setupSeekedListener = singleton(() => {
-  document.querySelector('video')?.addEventListener('seeked', (v) => {
+  document.addEventListener('seeked', (v) => {
     if (v.target instanceof HTMLVideoElement) {
       window.ipcRenderer.send('peard:seeked', v.target.currentTime);
     }
-  });
+  }, { capture: true, passive: true });
 });
 
 export const setupTimeChangedListener = singleton(() => {

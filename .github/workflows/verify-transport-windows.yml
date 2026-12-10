@@ -12,7 +12,7 @@ permissions:
 jobs:
   portable-windows:
     name: Build candidat + test portable
-    if: github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order'
+    if: github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order' || github.head_ref == 'fix/windows-playback-state-and-seeking'
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
@@ -117,7 +117,7 @@ jobs:
       - name: Tester les commandes reelles et la fluidite en lecture locale
         shell: pwsh
         env:
-          BENCH_SCENARIO: quick
+          BENCH_SCENARIO: ${{ github.head_ref == 'fix/windows-playback-state-and-seeking' && 'endurance' || 'quick' }}
         run: |
           $env:BENCH_EXE = (Resolve-Path 'pack/win-unpacked/YT Music.exe').Path
           $env:BENCH_VERSION = $env:YT_RELEASE_VERSION

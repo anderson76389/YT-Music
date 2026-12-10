@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { cpus, totalmem, platform, release, tmpdir } from 'node:os';
@@ -129,14 +130,14 @@ try{
     await playingFor('audio_first_5min',300000);
   } else {
     await playingFor('audio_foreground',30000);
-    phase('scroll_audio');const before=await snapshot();
-    report.metrics.scroll=await page.evaluate(()=>window.bench.scroll(8000));
-    const after=await snapshot();console.log('SCROLL '+JSON.stringify(report.metrics.scroll));
-    check('defilement reel pendant lecture',report.metrics.scroll.scrollPixels>2000&&after.position-before.position>6.5&&!after.paused);
-    // A real compositor's display refresh may be 60 or 64 Hz in CI. Use a
-    // tolerance of 2 FPS for scheduling and record actual frame times.
-    check('fluidite du defilement proche de 60 FPS',report.metrics.scroll.fps>=58&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
   }
+  phase('scroll_audio');const before=await snapshot();
+  report.metrics.scroll=await page.evaluate(()=>window.bench.scroll(8000));
+  const after=await snapshot();console.log('SCROLL '+JSON.stringify(report.metrics.scroll));
+  check('defilement reel pendant lecture',report.metrics.scroll.scrollPixels>2000&&after.position-before.position>6.5&&!after.paused);
+  // A real compositor's display refresh may be 60 or 64 Hz in CI. Use a
+  // tolerance of 2 FPS for scheduling and record actual frame times.
+  check('fluidite du defilement proche de 60 FPS',report.metrics.scroll.fps>=58&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
   phase('switches');
   const initial=await snapshot();const switchCount=scenario==='endurance'?30:20;
   for(let i=0;i<switchCount;i++){
@@ -151,6 +152,28 @@ try{
   assert(mini,'Mini-player missing');
   await mini.waitForFunction(()=>document.documentElement.dataset.miniReady==='true' );
   check('trois commandes de lecture',await mini.locator('.controls button').count()===3);
+  // Simulate a native player replacing its video while its API is briefly unavailable.
+  const moviePlayer = page.locator('#movie_player');
+  await moviePlayer.evaluate(player => {
+    player.benchOriginalGetState = player.getPlayerState;
+    player.getPlayerState = () => undefined;
+    const replacement = document.createElement('video');
+    replacement.id = 'bench-replacement-media';
+    player.prepend(replacement);
+    replacement.dispatchEvent(new Event('pause'));
+  });
+  try {
+    await mini.waitForFunction(()=>document.querySelector('#play').getAttribute('aria-label')==='Lecture');
+  } finally {
+    await moviePlayer.evaluate(player => {
+      player.querySelector('#bench-replacement-media')?.remove();
+      player.getPlayerState = player.benchOriginalGetState;
+      delete player.benchOriginalGetState;
+      document.querySelector('video').dispatchEvent(new Event('playing'));
+    });
+  }
+  await mini.waitForFunction(()=>document.querySelector('#play').getAttribute('aria-label')==='Pause');
+  check('etat du mini-lecteur apres remplacement du media',true);
   await page.evaluate(()=>window.bench.expectPlaying(false));await mini.locator('#play').click();
   await page.waitForFunction(()=>window.bench.snapshot().paused);
   const paused=await snapshot();await sleep(1000);check('pause reelle',Math.abs((await snapshot()).position-paused.position)<.05);
@@ -180,9 +203,11 @@ try{
   await playingFor('audio_background',20000);
   // Electron's CDP endpoint does not expose Browser.getWindowForTarget.
   // Restore the actual native main window with Windows APIs in this test only.
-  const restored=spawnSync('pwsh',['-NoProfile','-File',join(source,'restore.ps1'),'-ProcessId',String(app.pid)],{encoding:'utf8',timeout:15000,windowsHide:true});
-  console.log('RESTORE_NATIVE '+restored.stdout+' '+restored.stderr);
-  check('restauration native de la fenetre',restored.status===0);
+  const restored = await promisify(execFile)('pwsh', [
+    '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
+  ], {timeout: 60000, windowsHide: true});
+  console.log('RESTORE_NATIVE '+restored.stdout);
+  check('restauration native de la fenetre',restored.stdout.includes('Main window restored'));
   await page.bringToFront().catch(()=>{});
   if(scenario==='endurance')await playingFor('audio_last_5min',300000);
   else await playingFor('audio_final',10000);

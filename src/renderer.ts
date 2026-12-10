@@ -294,56 +294,35 @@ async function onApiLoaded() {
   );
 
   const video = document.querySelector('video')!;
-  let previousMiniState: boolean | undefined;
-  const reportMiniState = (force = false) => {
-    if (!api) return;
+  const windowsThumbnail = window.electronIs.windows();
+  let lastPlaying: boolean | undefined;
+  const reportPlayback = (requested?: 'mini' | 'taskbar') => {
+    const media = document.querySelector<HTMLVideoElement>('#movie_player video') ??
+      document.querySelector('video');
+    let playerState: number | undefined;
     try {
-      const playing = getThumbnailPlayingState(api.getPlayerState(), video.paused, video.ended);
-      if (!force && previousMiniState === playing) return;
-      previousMiniState = playing;
-      window.ipcRenderer.send('ytmd:mini-player-state', playing);
+      playerState = currentTransportApi(document)?.getPlayerState?.();
     } catch {
-      // The native player may be replacing its media.
+      // The player can be replaced while its media events are in flight.
+    }
+    const playing = getThumbnailPlayingState(playerState, media?.paused ?? true, media?.ended ?? false);
+    const changed = playing !== lastPlaying;
+    lastPlaying = playing;
+    if (changed || requested === 'mini') window.ipcRenderer.send('ytmd:mini-player-state', playing);
+    if (windowsThumbnail && (changed || requested === 'taskbar')) {
+      window.ipcRenderer.send('ytmd:taskbar-playback-state', playing);
     }
   };
-  window.ipcRenderer.on('ytmd:mini-request-state', () => reportMiniState(true));
-  const onMiniMediaEvent = () => reportMiniState();
-  for (const name of ['playing', 'pause', 'ended', 'loadedmetadata']) {
-    document.addEventListener(name, onMiniMediaEvent, { capture: true, passive: true });
+  const onPlaybackEvent = () => reportPlayback();
+  for (const name of ['play', 'playing', 'pause', 'ended', 'loadedmetadata', 'emptied']) {
+    document.addEventListener(name, onPlaybackEvent, { capture: true, passive: true });
   }
-  api?.addEventListener('onStateChange', onMiniMediaEvent);
-  reportMiniState();
-
-  // L'aperçu de Windows a besoin de l'état réel du lecteur, y compris avant
-  // le premier chargement des métadonnées. Simple observation du média :
-  // aucune modification de playVideo/pauseVideo ni des plugins.
-  if (window.electronIs.windows()) {
-    let previousPlaying: boolean | undefined;
-    const reportThumbnailPlayback = (force = false) => {
-      // Le <video> peut rester en pause alors que la musique est lue via
-      // le lecteur YouTube. Utiliser en priorité son état (1 = lecture,
-      // 2 = pause) pour éviter une icône de miniature bloquée sur ▶.
-      let playerState: number | undefined;
-      try {
-        playerState = api?.getPlayerState();
-      } catch {
-        playerState = undefined;
-      }
-      const playing = getThumbnailPlayingState(playerState, video.paused, video.ended);
-      if (!force && previousPlaying === playing) return;
-      previousPlaying = playing;
-      window.ipcRenderer.send('ytmd:taskbar-playback-state', playing);
-    };
-    const onThumbnailMediaEvent = () => reportThumbnailPlayback();
-    for (const eventName of ['play', 'playing', 'pause', 'ended', 'loadedmetadata', 'emptied']) {
-      document.addEventListener(eventName, onThumbnailMediaEvent, { capture: true, passive: true });
-    }
-    // Le changement d'état du lecteur couvre les pistes audio et les
-    // remplacements du média HTML, sans polling en arrière-plan.
-    api?.addEventListener('onStateChange', onThumbnailMediaEvent);
-    window.ipcRenderer.on('ytmd:request-playback-state', () => reportThumbnailPlayback(true));
-    reportThumbnailPlayback();
+  api?.addEventListener('onStateChange', onPlaybackEvent);
+  window.ipcRenderer.on('ytmd:mini-request-state', () => reportPlayback('mini'));
+  if (windowsThumbnail) {
+    window.ipcRenderer.on('ytmd:request-playback-state', () => reportPlayback('taskbar'));
   }
+  reportPlayback();
 
   const audioContext = new AudioContext();
   const audioSource = audioContext.createMediaElementSource(video);

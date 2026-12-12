@@ -38,6 +38,9 @@ internal static class TaskbarWindow {
         public IntPtr Param;
     }
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string name, IntPtr title);
+
     private static int FitAboveTaskbar(IntPtr window) {
         if (IsIconic(window) || GetProp(window, Property) == IntPtr.Zero) return 0;
         var monitor = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
@@ -49,7 +52,15 @@ internal static class TaskbarWindow {
             bounds.Top > screen.Top + 1 || bounds.Bottom < screen.Bottom) return 0;
         var bar = new AppBarData { Size = Marshal.SizeOf(typeof(AppBarData)), Edge = 3, Bounds = screen };
         // ABM_GETAUTOHIDEBAREX for the bottom edge of this monitor only.
-        if (SHAppBarMessage(11, ref bar) == UIntPtr.Zero) return 0;
+        if (SHAppBarMessage(11, ref bar) == UIntPtr.Zero) {
+            // Some Explorer versions only expose the primary taskbar via ABM_GETSTATE.
+            var tray = FindWindow("Shell_TrayWnd", IntPtr.Zero);
+            Rect trayRect;
+            if (tray == IntPtr.Zero || !GetWindowRect(tray, out trayRect) ||
+                trayRect.Left != screen.Left || trayRect.Right != screen.Right ||
+                trayRect.Bottom < screen.Bottom || trayRect.Top < screen.Top + (screen.Bottom - screen.Top) / 2 ||
+                (SHAppBarMessage(4, ref bar).ToUInt64() & 1) == 0) return 0;
+        }
         // SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER.
         // Leave the actual physical edge to Explorer, even with invisible borders.
         return SetWindowPos(window, IntPtr.Zero, 0, 0, bounds.Right - bounds.Left,

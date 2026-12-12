@@ -32,6 +32,11 @@ public static class HoverTest {
     GetWindowRect(hwnd, out r);
     return name.ToString() + " " + hwnd + " " + r.left + "," + r.top + "," + r.right + "," + r.bottom;
   }
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, int x, int y, uint data, UIntPtr extra);
+  public static void Move(int x, int y) {
+    mouse_event(0x8001, (int)((x + 0.5) * 65536 / GetSystemMetrics(0)),
+      (int)((y + 0.5) * 65536 / GetSystemMetrics(1)), 0, UIntPtr.Zero);
+  }
   public static int State(IntPtr hwnd, int value) {
     var data = new Bar {size = (uint)Marshal.SizeOf(typeof(Bar)), hwnd = hwnd, param = new IntPtr(value)};
     return (int)SHAppBarMessage(value < 0 ? 4u : 10u, ref data).ToUInt32();
@@ -63,8 +68,9 @@ try {
     Write-Output 'SKIP Desktop could not reproduce a hidden taskbar under a maximized app'
     exit 0
   }
+  Write-Output ('MAXIMIZED ' + [HoverTest]::Describe($hwnd))
   foreach ($offset in @(90, 60, 30, 10, 5, 2, 1, 0)) {
-    [HoverTest]::SetCursorPos($x, ($bottom - $offset)) | Out-Null
+    [HoverTest]::Move($x, ($bottom - $offset))
     Start-Sleep -Milliseconds 30
   }
   for ($i = 0; $i -lt 40; $i++) {

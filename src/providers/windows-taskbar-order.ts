@@ -26,7 +26,7 @@ export function setupWindowsTaskbarOrder(win: BrowserWindow): Promise<boolean> {
             htmlFullscreen || win.isFullScreen()) return ready;
         const bounds = win.getBounds();
         const display = screen.getDisplayMatching(bounds);
-        if (!coversWorkArea(bounds, display.bounds)) return ready;
+        if (!win.isMaximized() && !coversWorkArea(bounds, display.bounds)) return ready;
         try {
           await run(helper, [handle, String(process.pid), 'fit'], { windowsHide: true, timeout: 5000 });
         } catch (error) {
@@ -63,6 +63,7 @@ export function setupWindowsTaskbarOrder(win: BrowserWindow): Promise<boolean> {
   win.on('maximize', scheduleFit);
   win.on('restore', scheduleFit);
   win.on('moved', scheduleFit);
+  win.on('focus', scheduleFit);
   win.on('resized', scheduleFit);
   win.once('closed', () => {
     if (fitTimer !== undefined) clearTimeout(fitTimer);

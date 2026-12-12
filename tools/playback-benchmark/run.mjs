@@ -250,6 +250,14 @@ try{
   else await playingFor('audio_final',10000);
   report.media.final=await snapshot();check('une seule source WebAudio',report.media.final.sourceCount===1);
   check('pas d erreur media',report.media.final.errors.length===0);
+  if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
+    const hover = await promisify(execFile)('pwsh', [
+      '-NoProfile', '-NonInteractive', '-File', join(source,'taskbar-hover.ps1'), '-ProcessId', String(app.pid),
+    ], {timeout: 60000, windowsHide: true});
+    console.log('TASKBAR_HOVER '+hover.stdout.trim());
+    if (hover.stdout.includes('SKIP')) report.limitations.push(hover.stdout.trim());
+    else check('barre Windows au premier plan sans clic',hover.stdout.includes('PASS Taskbar'));
+  }
   report.metrics.profileSizeMiB=Number((directoryBytes(appdata)/1048576).toFixed(2));
 }catch(error){report.errors.push(String(error));console.error(error);}
 finally{

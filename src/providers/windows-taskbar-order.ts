@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-import type { BrowserWindow } from 'electron';
+import { screen, type BrowserWindow } from 'electron';
+
+import { coversWorkArea } from './windows-taskbar-geometry';
 
 const run = promisify(execFile);
 
@@ -22,6 +24,9 @@ export function setupWindowsTaskbarOrder(win: BrowserWindow): Promise<boolean> {
       pending = pending.then(async (ready) => {
         if (!ready || win.isDestroyed() || !win.isVisible() || win.isMinimized() ||
             htmlFullscreen || win.isFullScreen()) return ready;
+        const bounds = win.getBounds();
+        const display = screen.getDisplayMatching(bounds);
+        if (!coversWorkArea(bounds, display.bounds)) return ready;
         try {
           await run(helper, [handle, String(process.pid), 'fit'], { windowsHide: true, timeout: 5000 });
         } catch (error) {

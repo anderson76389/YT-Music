@@ -93,7 +93,7 @@ try{
   });
   await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)});
   serverURL='http://127.0.0.1:'+server.address().port+'/history';
-  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
+  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
   for(const name of ['YT Music','yt-music']){const dir=join(appdata,name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'config.json'),JSON.stringify(config));}
   phase('startup');
   sampler=spawn('pwsh',['-NoProfile','-File',join(source,'sample.ps1'),'-Output',csv,'-PhaseFile',phaseFile,'-StopFile',stopFile],{windowsHide:true,stdio:['ignore','inherit','inherit']});
@@ -128,6 +128,9 @@ try{
     console.log('TASKBAR_HOVER '+hover.stdout.trim());
     if (hover.stdout.includes('SKIP')) report.limitations.push(hover.stdout.trim());
     else check('barre Windows au premier plan sans clic',hover.stdout.includes('PASS Taskbar'));
+  }
+  if (await page.evaluate(()=>window.mainConfig.get('options.alwaysOnTop'))) {
+    assert(await clickMenu('ytmd-option:alwaysOnTop'));
   }
   phase('idle');await sleep(12000);
   const first=await page.evaluate(async()=>{await window.bench.resumeAudioContext();return window.bench.begin();});

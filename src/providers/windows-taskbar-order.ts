@@ -63,7 +63,6 @@ export function setupWindowsTaskbarOrder(win: BrowserWindow): Promise<boolean> {
   win.on('maximize', scheduleFit);
   win.on('restore', scheduleFit);
   win.on('moved', scheduleFit);
-  win.on('focus', scheduleFit);
   win.on('resized', scheduleFit);
   win.once('closed', () => {
     if (fitTimer !== undefined) clearTimeout(fitTimer);

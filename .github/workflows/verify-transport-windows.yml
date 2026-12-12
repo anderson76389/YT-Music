@@ -117,7 +117,7 @@ jobs:
       - name: Tester les commandes reelles et la fluidite en lecture locale
         shell: pwsh
         env:
-          BENCH_SCENARIO: ${{ github.head_ref == 'fix/windows-playback-state-and-seeking' && 'endurance' || 'quick' }}
+          BENCH_SCENARIO: ${{ (github.head_ref == 'fix/windows-playback-state-and-seeking' || github.head_ref == 'fix/taskbar-native-bounds-and-frame-pacing') && 'endurance' || 'quick' }}
         run: |
           $env:BENCH_EXE = (Resolve-Path 'pack/win-unpacked/YT Music.exe').Path
           $env:BENCH_VERSION = $env:YT_RELEASE_VERSION

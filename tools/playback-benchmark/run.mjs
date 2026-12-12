@@ -132,6 +132,28 @@ try{
   if (await page.evaluate(()=>window.mainConfig.get('options.alwaysOnTop'))) {
     assert(await clickMenu('ytmd-option:alwaysOnTop'));
   }
+  const history = page.locator('#guide a[data-ytmd-history-link]');
+  await history.waitFor({state:'visible', timeout:10000});
+  const historyCheck = await history.evaluate(link => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    try {
+      // A shadow root isolates the cloned link from the application stylesheet.
+      const shadow = host.attachShadow({mode:'open'});
+      const clone = link.cloneNode(true);
+      shadow.append(clone);
+      host.style.setProperty('--ytmd-history-display','initial');
+      const icon = link.querySelector('svg').getBoundingClientRect();
+      return {unstyled: getComputedStyle(clone).display, styled: getComputedStyle(link).display,
+        width: icon.width, height: icon.height};
+    } finally {
+      host.remove();
+    }
+  });
+  console.log('HISTORY_ICON '+JSON.stringify(historyCheck));
+  check('historique sans flash avant le style et taille normale ensuite',
+    historyCheck.unstyled==='none' && historyCheck.styled==='flex' &&
+    historyCheck.width>0 && historyCheck.width<=32 && historyCheck.height>0 && historyCheck.height<=32);
   const menuCheck = await page.evaluate(async () => {
     const menu = document.createElement('ytmusic-multi-page-menu-renderer');
     const actions = ['Votre chaîne', 'Obtenir Music Premium', 'Changer de compte', 'Se déconnecter',

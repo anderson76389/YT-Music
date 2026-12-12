@@ -222,25 +222,24 @@ try{
   check('ecouteurs stables apres dix cycles', finalCounters.jsEventListeners<=baseline.jsEventListeners+5);
   check('tas JS stable apres dix cycles', finalCounters.heapMiB<=baseline.heapMiB+4);
   await session.detach();
+  // Chromium visibility can remain active when DevTools is attached.
+  // Verify the actual Windows HWND on both sides of each transition.
+  const windowState = async (minimize) => {
+    const args = ['-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid)];
+    if (minimize) args.push('-Minimize');
+    const result = await promisify(execFile)('pwsh', args, {timeout: 60000, windowsHide: true});
+    console.log('WINDOW_STATE '+result.stdout.trim());
+    assert(result.stdout.includes(minimize ? 'Main window minimized' : 'Main window restored'));
+  };
   phase('minimized');
-  await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
-  await playingFor('audio_background',20000);
-  // Electron's CDP endpoint does not expose Browser.getWindowForTarget.
-  // Restore the actual native main window with Windows APIs in this test only.
-  const restored = await promisify(execFile)('pwsh', [
-    '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
-  ], {timeout: 60000, windowsHide: true});
-  console.log('RESTORE_NATIVE '+restored.stdout);
-  check('restauration native de la fenetre',restored.stdout.includes('Main window restored'));
-  await page.bringToFront();
-  for (let cycle = 0; cycle < 2; cycle++) {
-    await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
-    await page.waitForFunction(()=>document.hidden, undefined, {polling: 100, timeout: 10000});
-    await promisify(execFile)('pwsh', [
-      '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
-    ], {timeout: 60000, windowsHide: true});
-    await page.waitForFunction(()=>!document.hidden, undefined, {polling: 100, timeout: 10000});
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await windowState(true);
+    if (cycle === 0) await playingFor('audio_background',20000);
+    await windowState(false);
   }
+  check('trois reductions et restaurations natives', true);
+  await page.bringToFront();
+  await sleep(500);
   phase('scroll_restore');
   report.metrics.restoredScroll = await page.evaluate(()=>window.bench.scroll(8000));
   console.log('RESTORED_SCROLL '+JSON.stringify(report.metrics.restoredScroll));

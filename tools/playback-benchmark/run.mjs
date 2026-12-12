@@ -138,11 +138,11 @@ try{
     const host = document.createElement('div');
     document.body.append(host);
     try {
-      // A shadow root isolates the cloned link from the application stylesheet.
-      const shadow = host.attachShadow({mode:'open'});
+      // Electron can inject styles into shadow trees. Remove the selector
+      // on the clone so it only has the inline first-paint fallback.
       const clone = link.cloneNode(true);
-      shadow.append(clone);
-      host.style.setProperty('--ytmd-history-display','initial');
+      clone.removeAttribute('data-ytmd-history-link');
+      host.append(clone);
       const icon = link.querySelector('svg').getBoundingClientRect();
       return {unstyled: getComputedStyle(clone).display, styled: getComputedStyle(link).display,
         width: icon.width, height: icon.height};

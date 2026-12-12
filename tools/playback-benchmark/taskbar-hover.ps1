@@ -23,6 +23,15 @@ public static class HoverTest {
   [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int cmd);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
   [DllImport("shell32.dll")] public static extern UIntPtr SHAppBarMessage(uint message, ref Bar data);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+  [DllImport("user32.dll")] public static extern int GetClassName(IntPtr hwnd, System.Text.StringBuilder cls, int size);
+  public static string Describe(IntPtr hwnd) {
+    var name = new System.Text.StringBuilder(256);
+    GetClassName(hwnd, name, 256);
+    Rect r;
+    GetWindowRect(hwnd, out r);
+    return name.ToString() + " " + hwnd + " " + r.left + "," + r.top + "," + r.right + "," + r.bottom;
+  }
   public static int State(IntPtr hwnd, int value) {
     var data = new Bar {size = (uint)Marshal.SizeOf(typeof(Bar)), hwnd = hwnd, param = new IntPtr(value)};
     return (int)SHAppBarMessage(value < 0 ? 4u : 10u, ref data).ToUInt32();
@@ -54,7 +63,10 @@ try {
     Write-Output 'SKIP Desktop could not reproduce a hidden taskbar under a maximized app'
     exit 0
   }
-  [HoverTest]::SetCursorPos($x, $bottom) | Out-Null
+  foreach ($offset in @(90, 60, 30, 10, 5, 2, 1, 0)) {
+    [HoverTest]::SetCursorPos($x, ($bottom - $offset)) | Out-Null
+    Start-Sleep -Milliseconds 30
+  }
   for ($i = 0; $i -lt 40; $i++) {
     Start-Sleep -Milliseconds 100
     if ([HoverTest]::Root($x, ($bottom - 12)) -eq $bar) {
@@ -62,7 +74,10 @@ try {
       exit 0
     }
   }
-  throw 'Taskbar did not pass in front on hover'
+  $cursor = New-Object HoverTest+Point
+  [HoverTest]::GetCursorPos([ref]$cursor) | Out-Null
+  $details = @($hwnd,$bar,[HoverTest]::Root($x, $bottom),[HoverTest]::Root($x, ($bottom-12))) | ForEach-Object { [HoverTest]::Describe($_) }
+  throw ("Hover failed at " + $cursor.x + "," + $cursor.y + " bottom=" + $bottom + " " + ($details -join ' | '))
 } finally {
   [HoverTest]::State($bar, $previous) | Out-Null
   [HoverTest]::SetCursorPos($original.x, $original.y) | Out-Null

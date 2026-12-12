@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
-import { navigateTrack, readTransportVolume, setTransportVolume } from '../transport-controls';
+import { navigateTrack, setTransportVolume } from '../transport-controls';
 import { latestValueThrottle } from '../latest-value-throttle';
 
 function fixture(html: string): Document {
@@ -42,11 +42,15 @@ test('native player API fallback resolves the replacement and respects disabled 
 test('volume remains usable even if the native player API is temporarily unavailable', () => {
   const doc = fixture('<video></video><div id="movie_player"></div>');
   const player = doc.querySelector('#movie_player')!;
-  Object.assign(player, { getVolume: () => { throw Error('replaced API'); } });
+  Object.assign(player, { setVolume: () => { throw Error('replaced API'); } });
   setTransportVolume(doc, 37);
-  expect(readTransportVolume(doc)).toEqual({ volume: 37, muted: false });
+  const video = doc.querySelector('video')!;
+  expect(video.volume).toBeCloseTo(0.37);
+  expect(video.muted).toBe(false);
   setTransportVolume(doc, 120);
-  expect(readTransportVolume(doc).volume).toBe(100);
+  expect(video.volume).toBe(1);
+  setTransportVolume(doc, -1);
+  expect(video.volume).toBe(0);
 });
 
 test('progress bursts send at most one leading and one trailing latest value', async () => {

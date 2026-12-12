@@ -67,7 +67,7 @@ Pour vérifier en conditions réelles : écouter un morceau sur le téléphone p
 
 ### Mini-lecteur
 
-Ouvrir **Fenêtre → Mini-lecteur** pour afficher une petite fenêtre indépendante, au premier plan, avec la couverture, le titre, les commandes de lecture et un curseur de volume blanc. Elle pilote le lecteur principal sans lancer un second flux audio. Fermer la fenêtre ne coupe pas la musique. La miniature native de la barre des tâches conserve ses trois boutons.
+Ouvrir **Fenêtre → Mini-lecteur** pour afficher une petite fenêtre indépendante, au premier plan, avec la couverture, le titre, les trois commandes précédent, lecture/pause et suivant. Elle pilote le lecteur principal sans lancer un second flux audio. Fermer la fenêtre ne coupe pas la musique. La miniature native de la barre des tâches conserve ses trois boutons.
 
 ### Fluidité et démarrage
 
@@ -94,13 +94,11 @@ Les modules ci-dessous sont **présents dans le code source**. Leur disponibilit
 | 📥 | **Téléchargement** | Plugin de téléchargement présent dans le projet, selon ses limitations et celles des services concernés. |
 | 🌐 | **Langues** | Ressources de traduction comprenant notamment le français. |
 
-## 🧹 Nettoyage de la version 3.12.1
+## Plugins disponibles
 
-Dix plugins ont été **supprimés des sources**, ainsi que leurs ressources : adaptateur de proxy d’authentification, Discord Rich Presence, Horloge, Lumia Stream, Music Together, Raccourcis & MPRIS, Scrobbler, Serveur API, Amuse et Amélioration des performances. Les autres **31 plugins sont conservés** ; les paroles synchronisées ont également été supprimées.
+Le client conserve 31 plugins. La commande `node tools/audit-plugin-sources.mjs` vérifie leurs points d’entrée et détecte la réintroduction des 11 extensions retirées.
 
-Les mentions « Beta/Bêta » ont été retirées des intitulés des plugins conservés, mais cela ne signifie pas que leurs fonctions ont toutes été certifiées en conditions réelles.
-
-Le gestionnaire de thèmes CSS a été corrigé pour réappliquer les styles après navigation et pour prendre en compte l’import et le retrait des fichiers CSS sans redémarrage. Le mode transparent nécessite toujours un redémarrage après activation afin de créer une fenêtre Electron transparente.
+Les thèmes CSS sont réappliqués après navigation. Redémarre l’application pour activer le mode transparent.
 
 ### Activer les plugins visuels
 
@@ -141,7 +139,7 @@ Dans la version **Windows Setup**, ouvre **Paramètres → Rechercher et install
 
 La case **Mise à jour automatique** sert à proposer une nouvelle version au démarrage. Elle ne met jamais à jour silencieusement sans ton accord.
 
-**Important :** si tu utilises une ancienne Build 51/62 ou une version portable, il faut installer une fois la nouvelle version Setup pour activer ce mécanisme. La version portable est conservée, mais son propre exécutable ne peut pas être remplacé pendant qu'il est ouvert : son bouton de mise à jour ouvre les Releases.
+**Important :** si tu utilises une version sans mise à jour intégrée ou la version portable, il faut installer une fois la nouvelle version Setup pour activer ce mécanisme. La version portable est conservée, mais son propre exécutable ne peut pas être remplacé pendant qu'il est ouvert : son bouton de mise à jour ouvre les Releases.
 
 
 ### Option 2 — Lancer depuis le code source

@@ -3,8 +3,8 @@
 ## Vérifications automatisées
 - Analyse statique, TypeScript, tests Playwright, audit des 31 plugins et compilation.
 - Tests synthétiques : 43 200 insertions dans le cache, limites de mémoire estimées, annulation de requêtes, validation des URLs de couvertures.
-- Au build Windows, test du vrai portable sur une page locale : menus, paramètres, ouverture et fermeture du mini-lecteur et présence du curseur. Pas de connexion Google dans ce test.
-- Audit des dépendances de production à chaque contrôle hebdomadaire existant ou déclenchement manuel. Consulter le rapport et distinguer les vulnérabilités confirmées des erreurs réseau ; l'absence de résultat n'est pas une preuve d'absence de vulnérabilité.
+- Au build Windows, test du vrai portable sur une page locale : menus, paramètres, ouverture et fermeture du mini-lecteur et vérification des commandes. Pas de connexion Google dans ce test.
+- Audit des dépendances de production sur les demandes de fusion, chaque semaine et sur déclenchement manuel. Consulter le rapport et distinguer les vulnérabilités confirmées des erreurs réseau ; l'absence de résultat n'est pas une preuve d'absence de vulnérabilité.
 
 ## Mesures locales (sans collecte de données personnelles)
 Ouvrir PowerShell dans la racine du dépôt, avec YT Music installé :
@@ -38,7 +38,9 @@ Ne pas désactiver l'antivirus ni l'accélération matérielle par défaut. Les 
 - Vérifier le temps de rendu et les images perdues avec DevTools Performance sur une longue liste. Objectif 60 images/s (16,7 ms par image), à mesurer sur le PC réel, pas une garantie du build.
 
 ## Raccord playlists / lecteur
-Vérifier le dernier élément visible du guide déroulant, avec et sans lecture, en mode maximisé puis restauré. La zone doit rejoindre le haut réel de la barre de lecture sans masquer la progression, et le mini-guide replié doit conserver sa géométrie native. La miniature de Windows reste limitée aux boutons natifs ; le véritable curseur est dans Fenêtre → Mini-lecteur.
+Vérifier le dernier élément visible du guide déroulant, avec et sans lecture, en mode maximisé puis restauré. La zone doit rejoindre le haut réel de la barre de lecture sans masquer la progression, et le mini-guide replié doit conserver sa géométrie native.
 
 ## Commandes de miniature et fluidité
-Les trois commandes natives passent par la résolution du lecteur courant (boutons modernes ou API native de secours), sans double saut. La quatrième icône Windows ouvre le mini-lecteur avec un vrai curseur de volume près du pointeur ; Windows ne permet pas d'insérer ce curseur dans sa propre miniature. Les mises à jour de progression IPC sont bornées à 4 Hz, hors seek explicite. Le mini-lecteur ne renvoie plus une couverture base64 inchangée à chaque mouvement du curseur. Tester les deux flèches et la barre dans la vraie session Google, en fenêtre normale puis minimisée, et contrôler le temps de rendu sur le PC réel.
+Vérifier précédent, lecture/pause et suivant depuis la miniature Windows et le mini-lecteur. Chaque clic doit produire une seule action. Le réglage du volume reste dans le lecteur principal. Contrôler le défilement avant et après restauration de la fenêtre.
+
+Au démarrage, vérifier que l’icône Historique conserve sa taille. Rouvrir le menu du compte après navigation et vérifier que Premium, conditions et confidentialité, aide et commentaires restent masqués. Vérifier aussi l’accès aux paramètres et au changement de compte.

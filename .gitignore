@@ -13,3 +13,18 @@ out/
 Thumbs.db
 .env.local
 .env.*.local
+
+# Mesures locales et rapports de tests
+benchmark-results/
+test-results/
+playwright-report/
+blob-report/
+coverage/
+
+# Configuration privée et certificats de signature
+.env
+.env.*
+!.env.example
+!.env.*.example
+*.pfx
+*.p12

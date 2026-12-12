@@ -41,7 +41,7 @@ jobs:
 
       - name: Auditer les vulnérabilités des dépendances de production
         id: audit
-        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation') }}
+        if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request' }}
         continue-on-error: true
         shell: pwsh
         run: |
@@ -53,7 +53,7 @@ jobs:
           exit $auditExit
 
       - name: Conserver le rapport de sécurité
-        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation')) }}
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request') }}
         uses: actions/upload-artifact@v4
         with:
           name: dependency-security-audit
@@ -94,8 +94,8 @@ jobs:
           "### Formatage a traiter" >> $env:GITHUB_STEP_SUMMARY
           "Les fichiers existants ne passent pas encore \`pnpm format:check\`. Le formatage reste visible dans les journaux mais n'est plus une erreur de compilation." >> $env:GITHUB_STEP_SUMMARY
 
-      - name: Exiger un audit valide et sans avis sur la branche de securite
-        if: ${{ always() && github.event_name == 'pull_request' && github.head_ref == 'security/december-dependency-remediation' && steps.audit.outcome != 'success' }}
+      - name: Exiger un audit valide et sans avis sur les PR et les controles planifies
+        if: ${{ always() && steps.audit.outcome == 'failure' }}
         run: exit 1
 
       - name: Signaler les erreurs de code et de compilation

@@ -1,9 +1,26 @@
 name: Validation des commandes et de la fluidite Windows (sans publication)
 on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Scénario de lecture
+        type: choice
+        options: [quick, endurance]
+        default: quick
   pull_request:
     branches: [main]
     paths:
       - 'src/**'
+      - 'package.json'
+      - 'pnpm-workspace.yaml'
+      - 'pnpm-lock.yaml'
+      - 'electron-builder.yml'
+      - 'electron.vite.config.mts'
+      - 'tools/*.py'
+      - 'tools/*.cjs'
+      - 'tools/*.cs'
+      - 'patches/**'
+      - 'vite-plugins/**'
       - 'assets/**'
       - 'tools/playback-benchmark/**'
       - '.github/workflows/verify-transport-windows.yml'
@@ -12,7 +29,6 @@ permissions:
 jobs:
   portable-windows:
     name: Build candidat + test portable
-    if: github.head_ref == 'fix/history-startup-account-menu' || github.head_ref == 'fix/taskbar-native-bounds-and-frame-pacing' || github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order' || github.head_ref == 'fix/windows-playback-state-and-seeking'
     runs-on: windows-latest
     timeout-minutes: 55
     steps:
@@ -114,10 +130,53 @@ jobs:
           Remove-Item Env:\YTMD_SMOKE_RESULT
           Write-Host 'Portable : demarrage, plugin, 8 options, coches rafraichies et 2 groupes radio des Parametres OK.'
 
+      - name: Generer le manifeste de mise a jour SHA512
+        shell: pwsh
+        run: |
+          python tools/generate-update-manifest.py
+          if (-not (Test-Path -LiteralPath 'pack/latest.yml')) {
+            throw 'Le manifeste latest.yml est introuvable'
+          }
+          Get-Content pack/latest.yml
+
+      - name: Verifier les deux executables et leurs signatures de taille
+        shell: pwsh
+        run: |
+          $expected = @(
+            'YT-Music-Portable-Windows-x64.exe',
+            'YT-Music-Setup-Windows-x64.exe'
+          )
+          $found = @(Get-ChildItem pack -Filter '*.exe' -File)
+          if ($found.Count -ne 2) {
+            throw "Deux .exe attendus, trouve : $($found.Name -join ', ')"
+          }
+          foreach ($name in $expected) {
+            $file = Join-Path pack $name
+            if (-not (Test-Path -LiteralPath $file)) {
+              throw "Fichier absent : $name"
+            }
+            if ((Get-Item -LiteralPath $file).Length -lt 10000000) {
+              throw "Executable trop petit : $name"
+            }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 |
+              Format-List
+          }
+
+      - name: Verifier les ressources embarquees
+        shell: pwsh
+        run: |
+          $assets = 'pack/win-unpacked/resources/app.asar.unpacked/assets'
+          foreach ($item in 'mini-player.html','mini-player-preload.cjs','generated/icons/win/icon.ico') {
+            if (!(Test-Path "$assets/$item")) { throw "Ressource manquante : $item" }
+          }
+          foreach ($item in 'yt-music-apercu.png','github-social-preview.png') {
+            if (Test-Path "$assets/$item") { throw "Image de documentation embarquee : $item" }
+          }
+
       - name: Tester les commandes reelles et la fluidite en lecture locale
         shell: pwsh
         env:
-          BENCH_SCENARIO: ${{ (github.head_ref == 'fix/windows-playback-state-and-seeking' || github.head_ref == 'fix/taskbar-native-bounds-and-frame-pacing') && 'endurance' || 'quick' }}
+          BENCH_SCENARIO: ${{ inputs.scenario || 'quick' }}
         run: |
           $env:BENCH_EXE = (Resolve-Path 'pack/win-unpacked/YT Music.exe').Path
           $env:BENCH_VERSION = $env:YT_RELEASE_VERSION

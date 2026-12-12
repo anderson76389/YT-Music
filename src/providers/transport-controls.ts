@@ -1,7 +1,7 @@
 import type { MusicPlayer } from '@/types/music-player';
 
 type Direction = 'next' | 'previous';
-type TransportApi = Partial<Pick<MusicPlayer, 'nextVideo' | 'previousVideo' | 'playVideo' | 'pauseVideo' | 'getPlayerState' | 'setVolume' | 'getVolume' | 'isMuted'>>;
+type TransportApi = Partial<Pick<MusicPlayer, 'nextVideo' | 'previousVideo' | 'playVideo' | 'pauseVideo' | 'getPlayerState' | 'setVolume'>>;
 type NativeBar = HTMLElement & {
   onNextButtonClick?: () => void;
   onPreviousButtonClick?: () => void;
@@ -88,21 +88,4 @@ export function setTransportVolume(doc: Document, value: number): void {
   }
   const video = doc.querySelector('video');
   if (video) video.volume = volume / 100;
-}
-
-export function readTransportVolume(doc: Document): { volume: number | null; muted: boolean } {
-  const api = currentTransportApi(doc);
-  const video = doc.querySelector('video');
-  let volume: number | null = null;
-  let muted = video?.muted ?? false;
-  try {
-    const value = api?.getVolume?.();
-    if (typeof value === 'number' && Number.isFinite(value)) volume = Math.max(0, Math.min(100, Math.round(value)));
-  } catch { /* native media fallback */ }
-  try {
-    const value = api?.isMuted?.();
-    if (typeof value === 'boolean') muted = value;
-  } catch { /* native media fallback */ }
-  if (volume === null && video && Number.isFinite(video.volume)) volume = Math.round(video.volume * 100);
-  return { volume, muted };
 }

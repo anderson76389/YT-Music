@@ -4,7 +4,9 @@ productName: "YT Music"
 files:
   - '!*'
   - dist
-  - assets
+  - 'assets/**/*'
+  - '!assets/yt-music-apercu.png'
+  - '!assets/github-social-preview.png'
   - license
   - '!node_modules'
   - 'node_modules/custom-electron-prompt/**'

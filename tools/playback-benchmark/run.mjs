@@ -93,7 +93,7 @@ try{
   });
   await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)});
   serverURL='http://127.0.0.1:'+server.address().port+'/history';
-  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
+  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
   for(const name of ['YT Music','yt-music']){const dir=join(appdata,name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'config.json'),JSON.stringify(config));}
   phase('startup');
   sampler=spawn('pwsh',['-NoProfile','-File',join(source,'sample.ps1'),'-Output',csv,'-PhaseFile',phaseFile,'-StopFile',stopFile],{windowsHide:true,stdio:['ignore','inherit','inherit']});
@@ -121,6 +121,17 @@ try{
   report.metrics.localReadyMs=performance.now()-start;
   check('preload et renderer reels actifs',await page.evaluate(()=>Boolean(window.mainConfig&&window.ipcRenderer&&window.bench.playerReady())));
   await page.bringToFront();
+  if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') {
+    const hover = await promisify(execFile)('pwsh', [
+      '-NoProfile', '-NonInteractive', '-File', join(source,'taskbar-hover.ps1'), '-ProcessId', String(app.pid),
+    ], {timeout: 60000, windowsHide: true}).catch(error => { console.error('HOVER_DETAIL '+error.stderr); throw error; });
+    console.log('TASKBAR_HOVER '+hover.stdout.trim());
+    if (hover.stdout.includes('SKIP')) report.limitations.push(hover.stdout.trim());
+    else check('barre Windows au premier plan sans clic',hover.stdout.includes('PASS Taskbar'));
+  }
+  if (await page.evaluate(()=>window.mainConfig.get('options.alwaysOnTop'))) {
+    assert(await clickMenu('ytmd-option:alwaysOnTop'));
+  }
   phase('idle');await sleep(12000);
   const first=await page.evaluate(async()=>{await window.bench.resumeAudioContext();return window.bench.begin();});
   await waitReady(first);
@@ -135,9 +146,7 @@ try{
   report.metrics.scroll=await page.evaluate(()=>window.bench.scroll(8000));
   const after=await snapshot();console.log('SCROLL '+JSON.stringify(report.metrics.scroll));
   check('defilement reel pendant lecture',report.metrics.scroll.scrollPixels>2000&&after.position-before.position>6.5&&!after.paused);
-  // A real compositor's display refresh may be 60 or 64 Hz in CI. Use a
-  // tolerance of 2 FPS for scheduling and record actual frame times.
-  check('fluidite du defilement proche de 60 FPS',report.metrics.scroll.fps>=58&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
+  check('defilement a 60 FPS ou plus',report.metrics.scroll.fps>=60&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
   phase('switches');
   const initial=await snapshot();const switchCount=scenario==='endurance'?30:20;
   for(let i=0;i<switchCount;i++){
@@ -198,17 +207,55 @@ try{
   check('deux fleches via API de secours',true);
   await playingFor('audio_mini_player',15000);
   await mini.locator('#close').click();await sleep(500);
+  phase('window_cycles');
+  const session = await context.newCDPSession(page);
+  const counters = async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    const dom = await session.send('Memory.getDOMCounters');
+    const heap = await session.send('Runtime.getHeapUsage');
+    return {...dom, heapMiB: heap.usedSize / 1048576};
+  };
+  const baseline = await counters();
+  for (let cycle = 0; cycle < 10; cycle++) {
+    const opened = context.waitForEvent('page', {timeout: 10000});
+    assert(await clickMenu('ytmd-mini-player'));
+    const popout = await opened;
+    await popout.waitForFunction(()=>document.documentElement.dataset.miniReady==='true');
+    const closed = popout.waitForEvent('close', {timeout: 10000});
+    await popout.locator('#close').click();
+    await closed;
+  }
+  await sleep(1000);
+  const finalCounters = await counters();
+  report.metrics.windowCycles = {baseline, finalCounters};
+  console.log('WINDOW_CYCLES '+JSON.stringify(report.metrics.windowCycles));
+  check('aucune fenetre du mini-lecteur restante', !context.pages().some(p=>p.url().includes('mini-player.html')));
+  check('ecouteurs stables apres dix cycles', finalCounters.jsEventListeners<=baseline.jsEventListeners+5);
+  check('tas JS stable apres dix cycles', finalCounters.heapMiB<=baseline.heapMiB+4);
+  await session.detach();
+  // Chromium visibility can remain active when DevTools is attached.
+  // Verify the actual Windows HWND on both sides of each transition.
+  const windowState = async (minimize) => {
+    const args = ['-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid)];
+    if (minimize) args.push('-Minimize');
+    const result = await promisify(execFile)('pwsh', args, {timeout: 60000, windowsHide: true});
+    console.log('WINDOW_STATE '+result.stdout.trim());
+    assert(result.stdout.includes(minimize ? 'Main window minimized' : 'Main window restored'));
+  };
   phase('minimized');
-  await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
-  await playingFor('audio_background',20000);
-  // Electron's CDP endpoint does not expose Browser.getWindowForTarget.
-  // Restore the actual native main window with Windows APIs in this test only.
-  const restored = await promisify(execFile)('pwsh', [
-    '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
-  ], {timeout: 60000, windowsHide: true});
-  console.log('RESTORE_NATIVE '+restored.stdout);
-  check('restauration native de la fenetre',restored.stdout.includes('Main window restored'));
-  await page.bringToFront().catch(()=>{});
+  for (let cycle = 0; cycle < 3; cycle++) {
+    await windowState(true);
+    if (cycle === 0) await playingFor('audio_background',20000);
+    await windowState(false);
+  }
+  check('trois reductions et restaurations natives', true);
+  await page.bringToFront();
+  await sleep(500);
+  phase('scroll_restore');
+  report.metrics.restoredScroll = await page.evaluate(()=>window.bench.scroll(8000));
+  console.log('RESTORED_SCROLL '+JSON.stringify(report.metrics.restoredScroll));
+  check('60 FPS apres trois restaurations',report.metrics.restoredScroll.fps>=60 &&
+    report.metrics.restoredScroll.p95Ms<=20 && report.metrics.restoredScroll.over33ms<=4);
   if(scenario==='endurance')await playingFor('audio_last_5min',300000);
   else await playingFor('audio_final',10000);
   report.media.final=await snapshot();check('une seule source WebAudio',report.media.final.sourceCount===1);

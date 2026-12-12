@@ -46,7 +46,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
     if (!element) return;
     const shelf = element.closest(SHELVES);
     if (shelf) pending.add(shelf);
-    if (element.matches(SHELVES)) pending.add(element);
+    if (!element.childElementCount) return;
     element.querySelectorAll(SHELVES).forEach((item) => pending.add(item));
   };
   const schedule = () => {
@@ -78,6 +78,9 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       doc.querySelector('#browse-page:not([hidden]) ytmusic-section-list-renderer') ??
       doc.querySelector('ytmusic-browse-response:not([hidden])');
     if (!next) {
+      observer.disconnect();
+      root = null;
+      pending.clear();
       if (!routeObserver) routeObserver = new MutationObserver(attach);
       routeObserver.observe(doc.documentElement, { childList: true, subtree: true });
       return;

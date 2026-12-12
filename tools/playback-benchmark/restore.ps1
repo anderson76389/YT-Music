@@ -1,4 +1,4 @@
-param([int]$ProcessId)
+param([int]$ProcessId, [switch]$Minimize)
 $ErrorActionPreference='Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -12,7 +12,13 @@ $p=Get-Process -Id $ProcessId
 $p.Refresh()
 $hwnd=$p.MainWindowHandle
 if ($hwnd -eq [IntPtr]::Zero) { throw 'No main window handle' }
-[BenchWindow]::ShowWindowAsync($hwnd,9) | Out-Null
-Start-Sleep -Milliseconds 400
-if ([BenchWindow]::IsIconic($hwnd)) { throw 'Main window remains minimized' }
-Write-Host 'Main window restored'
+$command = if ($Minimize) { 6 } else { 9 }
+if (![BenchWindow]::ShowWindowAsync($hwnd,$command)) { throw 'ShowWindowAsync failed' }
+for ($attempt = 0; $attempt -lt 50; $attempt++) {
+  Start-Sleep -Milliseconds 100
+  if ([BenchWindow]::IsIconic($hwnd) -eq $Minimize.IsPresent) {
+    if ($Minimize) { Write-Host 'Main window minimized' } else { Write-Host 'Main window restored' }
+    exit 0
+  }
+}
+throw "Window did not reach requested state (minimize=$Minimize)"

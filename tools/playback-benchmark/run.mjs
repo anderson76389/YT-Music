@@ -135,9 +135,7 @@ try{
   report.metrics.scroll=await page.evaluate(()=>window.bench.scroll(8000));
   const after=await snapshot();console.log('SCROLL '+JSON.stringify(report.metrics.scroll));
   check('defilement reel pendant lecture',report.metrics.scroll.scrollPixels>2000&&after.position-before.position>6.5&&!after.paused);
-  // A real compositor's display refresh may be 60 or 64 Hz in CI. Use a
-  // tolerance of 2 FPS for scheduling and record actual frame times.
-  check('fluidite du defilement proche de 60 FPS',report.metrics.scroll.fps>=58&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
+  check('defilement a 60 FPS ou plus',report.metrics.scroll.fps>=60&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
   phase('switches');
   const initial=await snapshot();const switchCount=scenario==='endurance'?30:20;
   for(let i=0;i<switchCount;i++){
@@ -198,6 +196,32 @@ try{
   check('deux fleches via API de secours',true);
   await playingFor('audio_mini_player',15000);
   await mini.locator('#close').click();await sleep(500);
+  phase('window_cycles');
+  const session = await context.newCDPSession(page);
+  const counters = async () => {
+    await session.send('HeapProfiler.collectGarbage');
+    const dom = await session.send('Memory.getDOMCounters');
+    const heap = await session.send('Runtime.getHeapUsage');
+    return {...dom, heapMiB: heap.usedSize / 1048576};
+  };
+  const baseline = await counters();
+  for (let cycle = 0; cycle < 10; cycle++) {
+    const opened = context.waitForEvent('page', {timeout: 10000});
+    assert(await clickMenu('ytmd-mini-player'));
+    const popout = await opened;
+    await popout.waitForFunction(()=>document.documentElement.dataset.miniReady==='true');
+    const closed = popout.waitForEvent('close', {timeout: 10000});
+    await popout.locator('#close').click();
+    await closed;
+  }
+  await sleep(1000);
+  const finalCounters = await counters();
+  report.metrics.windowCycles = {baseline, finalCounters};
+  console.log('WINDOW_CYCLES '+JSON.stringify(report.metrics.windowCycles));
+  check('aucune fenetre du mini-lecteur restante', !context.pages().some(p=>p.url().includes('mini-player.html')));
+  check('ecouteurs stables apres dix cycles', finalCounters.jsEventListeners<=baseline.jsEventListeners+5);
+  check('tas JS stable apres dix cycles', finalCounters.heapMiB<=baseline.heapMiB+4);
+  await session.detach();
   phase('minimized');
   await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
   await playingFor('audio_background',20000);
@@ -208,7 +232,20 @@ try{
   ], {timeout: 60000, windowsHide: true});
   console.log('RESTORE_NATIVE '+restored.stdout);
   check('restauration native de la fenetre',restored.stdout.includes('Main window restored'));
-  await page.bringToFront().catch(()=>{});
+  await page.bringToFront();
+  for (let cycle = 0; cycle < 2; cycle++) {
+    await page.evaluate(()=>window.ipcRenderer.invoke('window-minimize'));
+    await page.waitForFunction(()=>document.hidden, undefined, {polling: 100, timeout: 10000});
+    await promisify(execFile)('pwsh', [
+      '-NoProfile', '-NonInteractive', '-File', join(source,'restore.ps1'), '-ProcessId', String(app.pid),
+    ], {timeout: 60000, windowsHide: true});
+    await page.waitForFunction(()=>!document.hidden, undefined, {polling: 100, timeout: 10000});
+  }
+  phase('scroll_restore');
+  report.metrics.restoredScroll = await page.evaluate(()=>window.bench.scroll(8000));
+  console.log('RESTORED_SCROLL '+JSON.stringify(report.metrics.restoredScroll));
+  check('60 FPS apres trois restaurations',report.metrics.restoredScroll.fps>=60 &&
+    report.metrics.restoredScroll.p95Ms<=20 && report.metrics.restoredScroll.over33ms<=4);
   if(scenario==='endurance')await playingFor('audio_last_5min',300000);
   else await playingFor('audio_final',10000);
   report.media.final=await snapshot();check('une seule source WebAudio',report.media.final.sourceCount===1);

@@ -93,7 +93,7 @@ export function setupToastDismiss(doc: Document = document): () => void {
   };
   const collect = (element: Element) => {
     if (element.matches(SELECTOR)) register(element);
-    element.querySelectorAll(SELECTOR).forEach(register);
+    if (element.childElementCount) element.querySelectorAll(SELECTOR).forEach(register);
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {

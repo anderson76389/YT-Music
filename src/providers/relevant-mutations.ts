@@ -3,7 +3,9 @@
 export function hasRelevantMutation(
   records: readonly MutationRecord[],
   selector: string,
+  replacementOnly?: string,
 ): boolean {
+  const subtreeSelector = replacementOnly ? selector + ', ' + replacementOnly : selector;
   for (const record of records) {
     const target = record.target.nodeType === 1
       ? record.target as Element
@@ -13,7 +15,7 @@ export function hasRelevantMutation(
       for (const node of nodes) {
         if (node.nodeType !== 1) continue;
         const element = node as Element;
-        if (element.matches(selector) || element.querySelector(selector)) return true;
+        if (element.matches(subtreeSelector) || (element.childElementCount > 0 && element.querySelector(subtreeSelector))) return true;
       }
     }
   }

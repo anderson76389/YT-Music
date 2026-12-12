@@ -44,6 +44,8 @@ export const setupTimeChangedListener = singleton(() => {
     songInfo.elapsedSeconds = seconds;
     progress.push(seconds, immediate);
   };
+  // A queued position from the previous song must never reach the new one.
+  document.addEventListener('peard:src-changed', progress.cancel, true);
   const progressObserver = new MutationObserver((mutations) => {
     const target = mutations.at(-1)?.target as (Node & { value?: string | number }) | undefined;
     if (target?.value !== undefined) update(Number(target.value));

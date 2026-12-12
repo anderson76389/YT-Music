@@ -296,13 +296,8 @@ export function setupSidebarPolish(doc: Document = document): () => void {
   const observer = new MutationObserver((records) => {
     // Don't measure the entire guide again whenever the playback timer or
     // metadata text updates. Only watch insertion/removal of the bar itself.
-    const shellReplaced = records.some((record) =>
-      [record.addedNodes, record.removedNodes].some((nodes) =>
-        Array.from(nodes).some((node) => node.nodeType === 1 &&
-          ((node as Element).matches(playerShell) || (node as Element).querySelector(playerShell))),
-      ),
-    );
-    if (shellReplaced || hasRelevantMutation(records, selector)) refresh();
+    if (frame !== undefined) return;
+    if (hasRelevantMutation(records, selector, playerShell)) refresh();
   });
   observer.observe(doc.documentElement, { childList: true, subtree: true });
   const onRoute = () => refresh();

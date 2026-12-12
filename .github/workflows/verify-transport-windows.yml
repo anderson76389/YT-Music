@@ -12,7 +12,7 @@ permissions:
 jobs:
   portable-windows:
     name: Build candidat + test portable
-    if: github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order' || github.head_ref == 'fix/windows-playback-state-and-seeking'
+    if: github.head_ref == 'fix/taskbar-native-bounds-and-frame-pacing' || github.head_ref == 'fix/reliable-transport-and-smooth-volume' || github.head_ref == 'fix/windows-shell-taskbar-order' || github.head_ref == 'fix/windows-playback-state-and-seeking'
     runs-on: windows-latest
     timeout-minutes: 55
     steps:

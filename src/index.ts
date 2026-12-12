@@ -282,6 +282,11 @@ ipcMain.handle('ytmd:plugins:is-enabled', (_, name: string) =>
 );
 
 
+function syncWindowPin(win: BrowserWindow, requested: boolean) {
+  const pinned = requested && !(is.windows() && win.isMaximized());
+  if (win.isAlwaysOnTop() !== pinned) win.setAlwaysOnTop(pinned);
+}
+
 const initHook = async (win: BrowserWindow) => {
   const allPluginStubs = await allPlugins();
 
@@ -435,7 +440,7 @@ const initHook = async (win: BrowserWindow) => {
       setUpTray(app, win);
     }
     if (nextOptions.alwaysOnTop !== previousOptions.alwaysOnTop) {
-      win.setAlwaysOnTop(nextOptions.alwaysOnTop === true);
+      syncWindowPin(win, nextOptions.alwaysOnTop === true);
     }
     if (nextOptions.customWindowTitle !== previousOptions.customWindowTitle) {
       const customTitle = nextOptions.customWindowTitle;
@@ -691,9 +696,13 @@ async function createMainWindow() {
     win.maximize();
   }
 
-  if (config.get('options.alwaysOnTop')) {
-    win.setAlwaysOnTop(true);
+  const updatePin = () => syncWindowPin(win, config.get('options.alwaysOnTop') === true);
+  if (is.windows()) {
+    win.on('maximize', updatePin);
+    win.on('unmaximize', updatePin);
+    win.on('restore', updatePin);
   }
+  updatePin();
 
   const urlToLoad = config.get('options.resumeOnStart')
     ? config.get('url')

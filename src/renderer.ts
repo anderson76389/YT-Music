@@ -368,6 +368,8 @@ async function onApiLoaded() {
 
   if (video.readyState === 4 /* HAVE_ENOUGH_DATA (loaded) */) {
     audioCanPlayEventDispatcher();
+  } else {
+    loadstartListener();
   }
 
   video.addEventListener('loadstart', loadstartListener, { passive: true });

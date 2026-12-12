@@ -206,7 +206,7 @@ ytmusic-app-layout#layout ytmusic-section-list-renderer ytmusic-carousel #items.
 
 /* Direct access to the native, account-synced listening history. */
 a[data-ytmd-history-link] {
-  display: flex;
+  --ytmd-history-display: flex;
   align-items: center;
   box-sizing: border-box;
   height: var(--ytmd-history-height, 48px);
@@ -228,6 +228,8 @@ a[data-ytmd-history-link] {
   -webkit-app-region: no-drag;
 }
 a[data-ytmd-history-link] svg {
+  max-width: 32px;
+  max-height: 32px;
   flex: 0 0 var(--ytmd-history-icon-size, 24px);
   width: var(--ytmd-history-icon-size, 24px);
   height: var(--ytmd-history-icon-size, 24px);

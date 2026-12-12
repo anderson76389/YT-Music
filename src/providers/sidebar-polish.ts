@@ -1,3 +1,4 @@
+import { accountMenuSelector, discoverAccountMenus } from './account-menu';
 import { hasRelevantMutation } from './relevant-mutations';
 import { clearGuideViewport, syncGuideViewport, type GuideViewportState } from './guide-viewport';
 
@@ -102,13 +103,14 @@ function syncHistoryGeometry(doc: Document, library: HTMLElement, link: HTMLAnch
     '--ytmd-history-font-weight': titleStyle.fontWeight || '500',
     '--ytmd-history-radius': style.borderRadius || '8px',
   };
-  if (iconRect && iconRect.width > 0) {
+  if (iconRect && iconRect.width >= 12 && iconRect.width <= 32) {
     values['--ytmd-history-icon-size'] = `${iconRect.width}px`;
     values['--ytmd-history-padding'] = compact ? '0px' : `${Math.max(0, iconRect.left - rect.left)}px`;
     values['--ytmd-history-gap'] = titleRect
       ? `${Math.max(0, compact ? titleRect.top - iconRect.bottom : titleRect.left - iconRect.right)}px`
       : compact ? '4px' : '20px';
   } else {
+    values['--ytmd-history-icon-size'] = '24px';
     values['--ytmd-history-padding'] = compact ? '0px' : '16px';
     values['--ytmd-history-gap'] = compact ? '4px' : '20px';
   }
@@ -121,7 +123,11 @@ function createHistoryLink(doc: Document): HTMLAnchorElement {
   const link = doc.createElement('a');
   link.setAttribute('data-ytmd-history-link', '');
   link.href = HISTORY_PATH;
+  // The guide can be rebuilt before Electron injects the page stylesheet.
+  link.style.display = 'var(--ytmd-history-display, none)';
   const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('width', '24');
+  icon.setAttribute('height', '24');
   icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
   const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -293,7 +299,17 @@ export function setupSidebarPolish(doc: Document = document): () => void {
   // Éviter d'observer les attributs pour ne pas boucler sur nos propres marqueurs.
   const selector = '#guide, #guide-wrapper, ytmusic-guide-renderer, #mini-guide, ytmusic-mini-guide-renderer, ytmusic-player-page #tabs';
   const playerShell = 'ytmusic-app-layout#layout, ytmusic-player-bar';
+  discoverAccountMenus(doc.documentElement);
   const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.nodeType !== 1) continue;
+        const element = node as Element;
+        if (element.matches(accountMenuSelector) || element.matches('ytmusic-popup-container, tp-yt-iron-dropdown, yt-dropdown-menu, #contentWrapper')) {
+          discoverAccountMenus(element);
+        }
+      }
+    }
     // Don't measure the entire guide again whenever the playback timer or
     // metadata text updates. Only watch insertion/removal of the bar itself.
     if (frame !== undefined) return;

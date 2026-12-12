@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
+import { filterAccountMenu } from '../account-menu';
 import {
   HISTORY_BROWSE_ID,
   isHistoryPath,
@@ -54,6 +55,8 @@ test('insère une seule entrée juste après Bibliothèque et navigue dans le co
   const links = doc.querySelectorAll<HTMLAnchorElement>('[data-ytmd-history-link]');
   expect(links.length).toBe(1);
   const link = links[0];
+  expect(link.querySelector('svg')?.getAttribute('width')).toBe('24');
+  expect(link.querySelector('svg')?.getAttribute('height')).toBe('24');
   expect(link.previousElementSibling?.textContent).toBe('Bibliothèque');
   expect(link.getAttribute('href')).toBe('/history');
   expect(link.getAttribute('aria-current')).toBe('page');
@@ -134,4 +137,27 @@ test('le bouton Historique passe en colonne puis retrouve sa géométrie étendu
   expect(link.style.getPropertyValue('--ytmd-history-gap')).toBe('20px');
   expect(link.hasAttribute('aria-current')).toBe(false);
   expect(doc.querySelectorAll('[data-ytmd-history-link]').length).toBe(1);
+});
+
+test('filtre les quatre actions du compte et restaure les lignes recyclées', () => {
+  const doc = new Window().document as unknown as Document;
+  const menu = doc.createElement('ytmusic-multi-page-menu-renderer');
+  doc.body.append(menu);
+  const hidden = ['Obtenir Music Premium', 'Conditions d’utilisation et confidentialité',
+    'Aide', 'Envoyer des commentaires', 'Terms & Privacy Policy', 'Get YouTube Premium', 'Send feedback'];
+  const kept = ['Votre chaîne', 'Changer de compte', 'Se déconnecter', 'Importer de la musique',
+    'Historique', 'Paramètres', 'Gérer votre compte Google'];
+  for (const name of [...hidden, ...kept]) {
+    const row = doc.createElement('yt-compact-link-renderer');
+    const label = doc.createElement('yt-formatted-string');
+    label.textContent = name;
+    row.append(label);
+    menu.append(row);
+  }
+  filterAccountMenu(menu);
+  const rows = Array.from(menu.querySelectorAll<HTMLElement>('yt-compact-link-renderer'));
+  expect(rows.filter(row => row.style.display !== 'none').map(row => row.textContent)).toEqual(kept);
+  rows[0].textContent = 'Paramètres';
+  filterAccountMenu(menu);
+  expect(rows[0].style.display).toBe('');
 });

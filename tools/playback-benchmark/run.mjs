@@ -132,6 +132,60 @@ try{
   if (await page.evaluate(()=>window.mainConfig.get('options.alwaysOnTop'))) {
     assert(await clickMenu('ytmd-option:alwaysOnTop'));
   }
+  const history = page.locator('#guide a[data-ytmd-history-link]');
+  await history.waitFor({state:'visible', timeout:10000});
+  const historyCheck = await history.evaluate(link => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    try {
+      // Electron can inject styles into shadow trees. Remove the selector
+      // on the clone so it only has the inline first-paint fallback.
+      const clone = link.cloneNode(true);
+      clone.removeAttribute('data-ytmd-history-link');
+      host.append(clone);
+      const icon = link.querySelector('svg').getBoundingClientRect();
+      return {unstyled: getComputedStyle(clone).display, styled: getComputedStyle(link).display,
+        width: icon.width, height: icon.height};
+    } finally {
+      host.remove();
+    }
+  });
+  console.log('HISTORY_ICON '+JSON.stringify(historyCheck));
+  check('historique sans flash avant le style et taille normale ensuite',
+    historyCheck.unstyled==='none' && historyCheck.styled==='flex' &&
+    historyCheck.width>0 && historyCheck.width<=32 && historyCheck.height>0 && historyCheck.height<=32);
+  const menuCheck = await page.evaluate(async () => {
+    const menu = document.createElement('ytmusic-multi-page-menu-renderer');
+    const actions = ['Votre chaîne', 'Obtenir Music Premium', 'Changer de compte', 'Se déconnecter',
+      'Importer de la musique', 'Historique', 'Paramètres', "Conditions d'utilisation et confidentialité",
+      'Aide', 'Envoyer des commentaires'];
+    const populate = () => menu.replaceChildren(...actions.map(text => {
+      const row = document.createElement('yt-compact-link-renderer');
+      const label = document.createElement('yt-formatted-string');
+      label.textContent = text;
+      row.append(label);
+      return row;
+    }));
+    const visible = () => Array.from(menu.children).filter(row => getComputedStyle(row).display !== 'none').map(row => row.textContent);
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    document.body.append(menu);
+    try {
+      populate();
+      await frame();
+      const first = visible();
+      populate();
+      await frame();
+      const second = visible();
+      menu.children[1].firstChild.textContent = 'Paramètres';
+      await frame();
+      return {first, second, reused: visible().length};
+    } finally {
+      menu.remove();
+    }
+  });
+  const expectedMenu = ['Votre chaîne','Changer de compte','Se déconnecter','Importer de la musique','Historique','Paramètres'];
+  check('menu du compte filtre avant affichage et apres reconstruction',
+    [menuCheck.first,menuCheck.second].every(rows=>JSON.stringify(rows)===JSON.stringify(expectedMenu)) && menuCheck.reused===7);
   phase('idle');await sleep(12000);
   const first=await page.evaluate(async()=>{await window.bench.resumeAudioContext();return window.bench.begin();});
   await waitReady(first);

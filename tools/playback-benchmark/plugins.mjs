@@ -14,6 +14,7 @@ export async function verifyPluginMenus(exe, root, url, config) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'config.json'), JSON.stringify(settings));
   }
+  const idsToTest = ["album-actions","album-color-theme","ambient-mode","anti-pause","audio-compressor","blur-nav-bar","captions-selector","crossfade","custom-output-device","disable-autoplay","do-not-track","downloader","equalizer","exponential-volume","in-app-menu","navigation","notifications","picture-in-picture","playback-speed","precise-volume","quality-changer","skip-disliked-songs","skip-silences","sponsorblock","taskbar-mediacontrol","transparent-player","tuna-obs","unobtrusive-player","video-toggle","visualizer"];
   const app = await electron.launch({
     executablePath: exe, args: ['--user-data-dir=' + profile],
     env: { ...process.env, APPDATA: appData }, timeout: 45000,
@@ -36,12 +37,12 @@ export async function verifyPluginMenus(exe, root, url, config) {
     const rows = () => page.evaluate(async () =>
       (await window.ipcRenderer.invoke('get-menu')).items[0].submenu.items);
     const initial = await rows();
-    const expected = ["album-actions","album-color-theme","ambient-mode","anti-pause","audio-compressor","blur-nav-bar","captions-selector","crossfade","custom-output-device","disable-autoplay","do-not-track","downloader","equalizer","exponential-volume","in-app-menu","navigation","notifications","picture-in-picture","playback-speed","precise-volume","quality-changer","skip-disliked-songs","skip-silences","sponsorblock","taskbar-mediacontrol","transparent-player","tuna-obs","unobtrusive-player","video-toggle","visualizer"];
+    const expected = idsToTest;
     const ids = initial.map(row => row.id.replace(/^ytmd-plugin:/, '')).sort();
     console.log('WINDOWS_PLUGINS', ids.join(','));
     assert.deepEqual(ids, expected.sort());
     const errors = [];
-    page.on('pageerror', err => errors.push(String(err)));
+    page.on('pageerror', err => errors.push(String(err.stack || err).slice(0,550)));
     const find = async id => (await rows()).find(r => r.id === 'ytmd-plugin:' + id);
     const toggle = async (id, on) => {
       const item = await find(id);
@@ -75,8 +76,67 @@ export async function verifyPluginMenus(exe, root, url, config) {
     await page.waitForFunction(async () => !(await window.mainConfig.plugins.isEnabled('transparent-player')));
     assert.equal((await find('transparent-player')).submenu, undefined);
     console.log('PLUGIN_SPLIT_PASS');
+    if (errors.length) console.log('MENU_ERRORS', JSON.stringify(errors));
     assert.deepEqual(errors, []);
   } finally {
     await app.close();
   }
+  if (process.env.BENCH_PLUGINS === 'all') {
+    await verifyPluginStartup(exe, root, url, config, idsToTest);
+  }
+}
+
+// Each run starts a new process so restart-only plugins are actually enabled.
+// Validate local media compatibility, not the availability of remote providers.
+async function verifyPluginStartup(exe, root, url, config, ids) {
+  const failures = [];
+  for (const id of ids) {
+    const appData = join(root, 'startup-' + id);
+    const profile = join(appData, 'YT Music');
+    const settings = structuredClone(config);
+    settings.plugins = Object.fromEntries(ids.map(name => [name, {
+      enabled: name === id || name === 'in-app-menu',
+    }]));
+    for (const name of ['YT Music', 'yt-music']) {
+      const dir = join(appData, name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'config.json'), JSON.stringify(settings));
+    }
+    let instance;
+    const errors = [];
+    try {
+      instance = await electron.launch({
+        executablePath: exe, timeout: 30000,
+        args: ['--user-data-dir=' + profile, '--autoplay-policy=no-user-gesture-required'],
+        env: { ...process.env, APPDATA: appData },
+      });
+      const tab = await instance.firstWindow({timeout:15000});
+      tab.setDefaultTimeout(15000);
+      tab.on('pageerror', err => errors.push(err.message));
+      tab.on('console', msg => {
+        if (msg.type() === 'error' && /plugin|extension|API du lecteur/i.test(msg.text()))
+          errors.push(msg.text().slice(0,200));
+      });
+      if (!tab.url().startsWith(url)) await tab.goto(url);
+      await tab.waitForFunction(() => window.bench?.playerReady());
+      assert.equal(await tab.evaluate(name => window.mainConfig.plugins.isEnabled(name), id), true);
+      await tab.evaluate(async () => { await window.bench.resumeAudioContext(); window.bench.begin(); });
+      await tab.waitForFunction(() => window.bench.snapshot().position > 1);
+      await tab.evaluate(() => document.querySelector('#next-button').click());
+      await tab.waitForFunction(() => {
+        const state = window.bench.snapshot();
+        return state.readySerial >= 2 && state.position > 0.4 && !state.paused;
+      });
+      const media = await tab.evaluate(() => window.bench.snapshot());
+      assert.deepEqual(media.errors, []);
+      assert.deepEqual(errors, []);
+      console.log('STARTUP_OK', id);
+    } catch (error) {
+      failures.push(id);
+      console.error('STARTUP_FAIL', id, String(error).slice(0,300), errors.slice(0,2));
+    } finally {
+      if (instance) await instance.close();
+    }
+  }
+  assert.deepEqual(failures, []);
 }

@@ -20,7 +20,13 @@ class ButterchurnVisualizer extends Visualizer {
   ) {
     super(audioSource, audioNode);
 
-    const preset = ButterchurnPresets[config.butterchurn.preset];
+    const source = ButterchurnPresets as typeof ButterchurnPresets & {
+      getPresets?: () => typeof ButterchurnPresets;
+    };
+    const presets = typeof source.getPresets === 'function' ? source.getPresets() : source;
+    const preset = presets[config.butterchurn.preset] ??
+      Object.values(presets).find(value => value && typeof value === 'object');
+    if (!preset) throw new Error('No Butterchurn preset available');
     const renderVisualizer = () => {
       if (this.destroyed) return;
       this.visualizer.render();

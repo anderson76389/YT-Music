@@ -38,6 +38,8 @@
   const data=()=>({videoId:'benchmark'+serial,title:'Piste '+serial,author:'Signal local'});
   const state=()=>video.ended?0:video.paused?2:video.readyState<3?3:1;
   Object.assign(api,{
+    loadModule:()=>{},unloadModule:()=>{},setOption:()=>{},
+    getOption:(_module, key)=>key==='tracklist' ? [{languageCode:'fr',displayName:'Français'}] : null,
     getPlayerResponse:()=>({videoDetails:getDetails()}),
     getVideoData:()=>({title:'Piste '+serial,author:'Signal local',video_id:'benchmark'+serial,list:''}),
     getWatchNextResponse:()=>({}),

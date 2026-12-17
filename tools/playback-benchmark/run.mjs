@@ -96,7 +96,12 @@ try{
   serverURL='http://127.0.0.1:'+server.address().port+'/history';
   const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
   for(const name of ['YT Music','yt-music']){const dir=join(appdata,name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'config.json'),JSON.stringify(config));}
-  await verifyPluginMenus(exe, root, serverURL, config);
+  try {
+    await verifyPluginMenus(exe, root, serverURL, config);
+  } catch (error) {
+    console.error(error);
+    report.errors.push('Plugins: ' + String(error));
+  }
   phase('startup');
   sampler=spawn('pwsh',['-NoProfile','-File',join(source,'sample.ps1'),'-Output',csv,'-PhaseFile',phaseFile,'-StopFile',stopFile],{windowsHide:true,stdio:['ignore','inherit','inherit']});
   const start=performance.now(),port=9222;

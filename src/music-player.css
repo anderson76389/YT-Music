@@ -133,6 +133,12 @@ ytmusic-nav-bar > :is(.left-content, .center-content, .right-content, #left-cont
   align-self: center;
   align-items: center;
 }
+ytmusic-nav-bar > :is(#right-content, .right-content),
+ytmusic-nav-bar ytmusic-settings-button,
+ytmusic-nav-bar :is(.left-content, #left-content) > a {
+  display: flex;
+  align-items: center;
+}
 ytmusic-nav-bar :is(.left-content, #left-content) > a :is(img, svg),
 ytmusic-nav-bar :is(.left-content, #left-content) > a > picture {
   display: block;
@@ -141,6 +147,10 @@ ytmusic-nav-bar :is(.left-content, #left-content) > a > picture {
   object-fit: contain;
 }
 ytmusic-nav-bar ytmusic-settings-button :is(#avatar, #avatar-btn, yt-img-shadow, img) {
+  display: block;
+  overflow: hidden;
+  flex: none;
+  box-sizing: border-box;
   width: 34px !important;
   height: 34px !important;
   max-width: none !important;

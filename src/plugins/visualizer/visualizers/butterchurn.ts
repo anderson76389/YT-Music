@@ -20,13 +20,13 @@ class ButterchurnVisualizer extends Visualizer {
   ) {
     super(audioSource, audioNode);
 
-    const source = ButterchurnPresets as typeof ButterchurnPresets & {
-      getPresets?: () => typeof ButterchurnPresets;
+    // The UMD package can reach Electron wrapped in a second default export.
+    const source = ButterchurnPresets as unknown as {
+      default?: typeof ButterchurnPresets;
     };
-    const presets = typeof source.getPresets === 'function' ? source.getPresets() : source;
+    const presets = source.default ?? ButterchurnPresets;
     const preset = presets[config.butterchurn.preset] ??
-      Object.values(presets).find(value => value && typeof value === 'object');
-    if (!preset) throw new Error('No Butterchurn preset available');
+      presets['martin [shadow harlequins shape code] - fata morgana'];
     const renderVisualizer = () => {
       if (this.destroyed) return;
       this.visualizer.render();

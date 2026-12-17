@@ -173,7 +173,7 @@ export default createPlugin({
     },
 
     createVisualizer(
-      this: { props: RenderProps },
+      this: { props: RenderProps; createVisualizer: (config: VisualizerPluginConfig) => void },
       config: VisualizerPluginConfig,
     ) {
       this.props.visualizerInstance?.destroy();

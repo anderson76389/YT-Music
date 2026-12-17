@@ -1,0 +1,21 @@
+name: Test du format des presets
+on:
+  push:
+    branches: [test/inspect-preset-format]
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          npm install --ignore-scripts --no-audit butterchurn-presets@3.0.0-beta.4
+          node --input-type=module <<'JS'
+          import presets from 'butterchurn-presets';
+          function summary(p, depth=0) {
+            if(!p||depth>3)return;
+            console.log("DATA",depth,typeof p,Object.keys(p).length, Object.keys(p).slice(0,6), Object.keys(p).filter(k=>/fata morgana/i.test(k)).slice(0,3));
+            if(typeof p.getPresets==='function')summary(p.getPresets(),depth+1);
+            if(typeof p==='object')summary(Object.values(p)[0],depth+1);
+          }
+          summary(presets)
+          JS

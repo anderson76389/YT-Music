@@ -10,7 +10,8 @@ jobs:
       - run: |
           npm install --ignore-scripts --no-audit butterchurn-presets@3.0.0-beta.4
           node --input-type=module <<'JS'
-          import presets from 'butterchurn-presets';
+          globalThis.self=globalThis;
+          const {default:presets}=await import('butterchurn-presets');
           function summary(p, depth=0) {
             if(!p||depth>3)return;
             console.log("DATA",depth,typeof p,Object.keys(p).length, Object.keys(p).slice(0,6), Object.keys(p).filter(k=>/fata morgana/i.test(k)).slice(0,3));
@@ -18,4 +19,8 @@ jobs:
             if(typeof p==='object')summary(Object.values(p)[0],depth+1);
           }
           summary(presets)
+          console.log('KEYS',Object.entries(presets).slice(0,5).map(([k,v])=>[k,typeof v,Object.keys(v||{}).slice(0,8)]))
           JS
+          ls node_modules/butterchurn-presets/dist | head
+          head -45 node_modules/butterchurn-presets/README.md
+

@@ -176,6 +176,7 @@ jobs:
       - name: Tester les commandes reelles et la fluidite en lecture locale
         shell: pwsh
         env:
+          BENCH_PLUGINS: all
           BENCH_SCENARIO: ${{ inputs.scenario || 'quick' }}
         run: |
           $env:BENCH_EXE = (Resolve-Path 'pack/win-unpacked/YT Music.exe').Path

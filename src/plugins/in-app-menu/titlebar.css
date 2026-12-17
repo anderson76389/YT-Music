@@ -6,14 +6,14 @@
 /* original style */
 ytmusic-app-layout {
   overflow: auto scroll;
-  height: calc(100vh - var(--menu-bar-height, 36px));
+  height: calc(100vh - var(--menu-bar-height, 32px));
 
 }
 ytmusic-app-layout#layout {
   --ytmusic-nav-bar-offset: 0px;
 }
 ytmusic-app-layout > #content {
-  padding-top: var(--menu-bar-height, 36px);
+  padding-top: var(--menu-bar-height, 32px);
 }
 
 ytmusic-app-layout::-webkit-scrollbar {
@@ -25,31 +25,13 @@ ytmusic-app-layout::-webkit-scrollbar-thumb {
 
 ytmusic-app-layout > [slot='nav-bar'],
 #nav-bar-background.ytmusic-app-layout {
-  top: var(--menu-bar-height, 36px) !important;
+  top: var(--menu-bar-height, 32px) !important;
 }
 #nav-bar-divider.ytmusic-app-layout {
   top: calc(
-    var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 36px)
+    var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 32px)
   ) !important;
 }
-ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app,
-ytmusic-app[is-bauhaus-sidenav-enabled] #mini-guide-spacer.ytmusic-app {
-  margin-top: calc(
-    var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 36px)
-  ) !important;
-}
-
-@media (max-width: 935px) {
-  ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app {
-    margin-top: calc(var(--menu-bar-height, 36px)) !important;
-  }
-  ytmusic-app[is-bauhaus-sidenav-enabled] #mini-guide-spacer.ytmusic-app {
-    margin-top: calc(
-      var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 36px)
-    ) !important;
-  }
-}
-
 ytmusic-app-layout > [slot='player-page'] {
   margin-top: var(--menu-bar-height);
   height: calc(
@@ -96,7 +78,7 @@ ytmusic-player[player-ui-state='FULLSCREEN'] {
 }
 
 ytmusic-guide-renderer {
-  padding-top: 24px !important;
+  padding-top: 12px !important;
 }
 
 @keyframes ytmd-menu-open {
@@ -110,12 +92,12 @@ ytmusic-guide-renderer {
 
 /* Leave a little room for the first native navigation entry instead of
  * letting the fixed header clip its rounded highlight. */
-body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app,
-body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #mini-guide-spacer.ytmusic-app {
-  margin-top: calc(var(--ytmusic-nav-bar-height) + var(--menu-bar-height, 32px) + 8px) !important;
+body.ytmd-inline-menu ytmusic-app #guide-spacer.ytmusic-app,
+body.ytmd-inline-menu ytmusic-app #mini-guide-spacer.ytmusic-app {
+  margin-top: calc(var(--ytmusic-nav-bar-height, 64px) + var(--menu-bar-height, 32px) + 8px) !important;
 }
 @media (max-width: 935px) {
-  body.ytmd-inline-menu ytmusic-app[is-bauhaus-sidenav-enabled] #guide-spacer.ytmusic-app {
+  body.ytmd-inline-menu ytmusic-app #guide-spacer.ytmusic-app {
     margin-top: calc(var(--menu-bar-height, 32px) + 8px) !important;
   }
 }

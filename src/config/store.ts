@@ -77,7 +77,8 @@ const migrations = {
     }
   },
   '>=1.20.0'(store: IStore) {
-    store.delete('plugins.visualizer'); // default value is now in the plugin
+    // Keep saved settings when importing a profile without a migration marker.
+    // Missing keys already inherit defaults from the plugin.
 
     if (store.get('plugins.notifications.toastStyle') === undefined) {
       const pluginOptions = store.get('plugins.notifications') || {};
@@ -92,7 +93,8 @@ const migrations = {
     }
   },
   '>=1.17.0'(store: IStore) {
-    store.delete('plugins.picture-in-picture'); // default value is now in the plugin
+    // Keep saved settings when importing a profile without a migration marker.
+    // Missing keys already inherit defaults from the plugin.
 
     if (store.get('plugins.video-toggle.mode') === undefined) {
       store.set('plugins.video-toggle.mode', 'custom');

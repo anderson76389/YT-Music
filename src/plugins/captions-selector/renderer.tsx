@@ -38,6 +38,9 @@ export default createRenderer<
     api: MusicPlayer | null;
     config: CaptionsSelectorConfig | null;
     videoChangeListener: () => void;
+    pending?: ReturnType<typeof setTimeout>;
+    listener?: () => void;
+    source?: HTMLVideoElement;
     disposeButton?: () => void;
   },
   CaptionsSelectorConfig
@@ -46,34 +49,40 @@ export default createRenderer<
   api: null,
   config: null,
   videoChangeListener() {
-    if (this.config?.disableCaptions) {
-      setTimeout(() => this.api!.unloadModule('captions'), 100);
+    clearTimeout(this.pending);
+    const api = this.api;
+    if (!api?.loadModule || !api.getOption) {
       setHidden(true);
       return;
     }
-
-    this.api!.loadModule('captions');
-
-    setTimeout(() => {
-      this.captionTrackList =
-        this.api!.getOption('captions', 'tracklist') ?? [];
-
-      if (this.config!.autoload && this.config!.lastCaptionsCode) {
-        this.api?.setOption('captions', 'track', {
-          languageCode: this.config!.lastCaptionsCode,
+    if (this.config?.disableCaptions) {
+      this.pending = setTimeout(() => {
+        if (this.api === api) api.unloadModule?.('captions');
+      }, 100);
+      setHidden(true);
+      return;
+    }
+    api.loadModule('captions');
+    this.pending = setTimeout(() => {
+      if (this.api !== api) return;
+      this.captionTrackList = api.getOption('captions', 'tracklist') ?? [];
+      if (this.config?.autoload && this.config.lastCaptionsCode) {
+        api.setOption?.('captions', 'track', {
+          languageCode: this.config.lastCaptionsCode,
         });
       }
-
       setHidden(!this.captionTrackList?.length);
     }, 250);
   },
   async start({ getConfig }) {
+    this.listener = () => this.videoChangeListener();
     this.config = await getConfig();
   },
   stop() {
-    this.api?.unloadModule('captions');
-    document.querySelector('video')
-      ?.removeEventListener('peard:src-changed', this.videoChangeListener);
+    clearTimeout(this.pending);
+    this.api?.unloadModule?.('captions');
+    if (this.listener) this.source?.removeEventListener('peard:src-changed', this.listener);
+    this.source = undefined;
     this.disposeButton?.();
     this.disposeButton = undefined;
     this.captionsSettingsButton?.remove();
@@ -82,12 +91,14 @@ export default createRenderer<
     this.captionTrackList = null;
   },
   onPlayerApiReady(playerApi, { ipc, setConfig }) {
+    clearTimeout(this.pending);
+    if (this.listener) this.source?.removeEventListener('peard:src-changed', this.listener);
     this.api = playerApi;
     this.disposeButton?.();
     this.disposeButton = undefined;
 
     const controls = document.querySelector<HTMLElement>('.right-controls-buttons');
-    if (!controls) {
+    if (!controls || !playerApi.getOption || !playerApi.setOption) {
       console.warn('[YT Music] Sous-titres : commandes du lecteur non montées');
       return;
     }
@@ -160,12 +171,9 @@ export default createRenderer<
       controls,
     );
 
-    this.captionTrackList =
-      this.api.getOption<LanguageOptions[]>('captions', 'tracklist') ?? [];
-
-    document
-      .querySelector('video')
-      ?.addEventListener('peard:src-changed', this.videoChangeListener);
+    this.source = document.querySelector('video') ?? undefined;
+    if (this.listener) this.source?.addEventListener('peard:src-changed', this.listener);
+    this.videoChangeListener();
   },
   onConfigChange(newConfig) {
     this.config = newConfig;

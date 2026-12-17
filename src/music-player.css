@@ -30,7 +30,7 @@ a {
 
 /* custom style for navbar */
 ytmusic-app-layout {
-  --ytmusic-nav-bar-height: 90px;
+  --ytmusic-nav-bar-height: 64px;
 }
 
 /* Disable Image Selection */
@@ -113,17 +113,53 @@ ytmusic-guide-entry-renderer[data-ytmd-subscribe-hidden] {
   border-radius: 8px !important;
 }
 
-/* Windows / YouTube Music : harmoniser la séparation au-dessus du guide.
-   L'en-tête conserve sa hauteur (et donc la zone des boutons Electron) :
-   on ne déplace ni la recherche, ni les menus, ni les actions de navigation. */
-ytmusic-app-layout#layout #nav-bar-divider {
+/* Keep the guide, branding and controls on one shared header baseline. */
+html:not([data-os*='Macintosh']) body:not([data-os*='Macintosh']) ytmusic-app-layout#layout {
+  --ytmusic-nav-bar-height: 64px;
+}
+ytmusic-app-layout#layout #nav-bar-divider,
+ytmusic-app #nav-bar-divider {
   display: none !important;
 }
-
-ytmusic-nav-bar > .left-content,
-ytmusic-nav-bar > .center-content,
-ytmusic-nav-bar > .right-content {
+ytmusic-app-layout#layout :is(ytmusic-nav-bar, #nav-bar-background, [slot='nav-bar']) {
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+ytmusic-app-layout#layout ytmusic-nav-bar {
+  box-sizing: border-box;
+  height: var(--ytmusic-nav-bar-height) !important;
+}
+ytmusic-nav-bar > :is(.left-content, .center-content, .right-content, #left-content, #right-content) {
   align-self: center;
+  align-items: center;
+}
+ytmusic-nav-bar > :is(#right-content, .right-content),
+ytmusic-nav-bar ytmusic-settings-button,
+ytmusic-nav-bar :is(.left-content, #left-content) > a {
+  display: flex;
+  align-items: center;
+}
+ytmusic-nav-bar :is(.left-content, #left-content) > a :is(img, svg),
+ytmusic-nav-bar :is(.left-content, #left-content) > a > picture {
+  display: block;
+  width: auto !important;
+  height: 28px !important;
+  object-fit: contain;
+}
+ytmusic-nav-bar ytmusic-settings-button :is(#avatar, #avatar-btn, yt-img-shadow, img) {
+  display: block;
+  overflow: hidden;
+  flex: none;
+  box-sizing: border-box;
+  width: 34px !important;
+  height: 34px !important;
+  max-width: none !important;
+  max-height: none !important;
+  border-radius: 50%;
+  object-fit: cover;
+}
+ytmusic-nav-bar ytmusic-settings-button #avatar-btn {
+  padding: 0 !important;
 }
 
 /* Conserver l'icône et le libellé centrés sur la même ligne, sans

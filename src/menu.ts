@@ -93,10 +93,6 @@ export const mainMenuTemplate = async (
 
   const allPluginsStubs = await allPlugins();
 
-  // Un clic sur le nom du plugin doit TOUJOURS l'activer/désactiver.
-  // Auparavant, les plugins munis d'un sous-menu (Ambiant/Transparent)
-  // transformaient le nom en simple ouverture de sous-menu : le clic
-  // ne changeait donc rien. Les réglages sont maintenant séparés.
   const availablePlugins = Object.keys(allPluginsStubs).sort((a, b) => {
     const aLabel = allPluginsStubs[a]?.name?.() ?? a;
     const bLabel = allPluginsStubs[b]?.name?.() ?? b;

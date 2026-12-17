@@ -7,6 +7,7 @@ import {
   isMusicOrVideoTrack,
   isPlayerMenu,
 } from '@/plugins/utils/renderer/check';
+import { observePopup } from '@/plugins/utils/renderer/observe-popup';
 import { getSongMenu } from '@/providers/dom-elements';
 
 import { PictureInPictureButton } from './templates/picture-in-picture-button';
@@ -165,8 +166,5 @@ export const onPlayerApiReady = async (
     menu?.prepend(pipButtonContainer);
   });
 
-  observer.observe(document.querySelector('ytmusic-popup-container')!, {
-    childList: true,
-    subtree: true,
-  });
+  observePopup(observer);
 };

@@ -131,6 +131,7 @@ type NormalPanelItemProps = BasePanelItemProps & {
 type SubmenuItemProps = BasePanelItemProps & {
   type: 'submenu';
   level: string[];
+  pluginSwitch?: { checked: boolean; refresh: () => void };
   children: JSX.Element;
 };
 type RadioPanelItemProps = BasePanelItemProps & {
@@ -211,6 +212,7 @@ export const PanelItem = (props: PanelItemProps) => {
   });
   onCleanup(clearTimers);
 
+  const switchInfo = () => props.type === 'submenu' ? props.pluginSwitch : undefined;
   const handleClick = async (event: MouseEvent) => {
     if (props.disabled) return;
     // Les entrées avec une flèche doivent aussi s'ouvrir au clic :
@@ -219,6 +221,14 @@ export const PanelItem = (props: PanelItemProps) => {
     if (props.type === 'submenu') {
       clearTimers();
       setToolTipOpen(false);
+      const toggle = switchInfo();
+      if (toggle) {
+        setOpen(false);
+        if (props.menuPath && await window.ipcRenderer.invoke('peard:menu-event', props.menuPath)) {
+          toggle.refresh();
+        }
+        return;
+      }
       setOpen(!open());
       return;
     }
@@ -240,6 +250,7 @@ export const PanelItem = (props: PanelItemProps) => {
     <li
       class={itemStyle()}
       data-selected={open()}
+      data-menu-path={props.menuPath}
       aria-disabled={props.disabled}
       style={props.disabled ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
       onClick={handleClick}
@@ -248,7 +259,7 @@ export const PanelItem = (props: PanelItemProps) => {
       ref={setAnchor}
     >
       <Switch fallback={<div class={itemIconStyle()} />}>
-        <Match when={props.type === 'checkbox' && props.checked}>
+        <Match when={(props.type === 'checkbox' && props.checked) || switchInfo()?.checked}>
           <svg
             class={itemIconStyle()}
             fill="none"
@@ -295,6 +306,19 @@ export const PanelItem = (props: PanelItemProps) => {
         <span class={itemChipStyle()}>{props.chip}</span>
       </Show>
       <Show when={props.type === 'submenu'}>
+        <button
+          type="button"
+          aria-label={props.name + ' · Réglages'}
+          aria-expanded={open()}
+          disabled={props.disabled}
+          style={{ padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', height: '32px', width: '32px' }}
+          onClick={(event) => {
+            event.stopPropagation();
+            clearTimers();
+            setToolTipOpen(false);
+            setOpen(true);
+          }}
+        >
         <svg
           class={itemIconStyle()}
           fill="none"
@@ -308,6 +332,7 @@ export const PanelItem = (props: PanelItemProps) => {
           <path d="M0 0h24v24H0z" fill="none" stroke="none" />
           <polyline points="9 6 15 12 9 18" />
         </svg>
+        </button>
         <Panel
           anchor={anchor()}
           data-level={props.type === 'submenu' && props.level.join('/')}

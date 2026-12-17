@@ -25,6 +25,12 @@ export function snapshotMenu(menu: MenuLike | null): MenuSnapshot {
   const serialize = (items: MenuItem[], prefix: string): MenuSnapshotItem[] =>
     items.map((item, index) => {
       const ytmdPath = prefix ? `${prefix}/${index}` : String(index);
+      const children = item.submenu && serialize(item.submenu.items, ytmdPath);
+      const toggle = children?.[0];
+      if (toggle?.type === 'checkbox' && item.id === 'ytmd-settings:' + toggle.id &&
+          children?.[1]?.type === 'separator') {
+        return { ...toggle, label: item.label, submenu: { items: children.slice(2) } };
+      }
       return {
         ytmdPath,
         id: item.id,
@@ -36,9 +42,7 @@ export function snapshotMenu(menu: MenuLike | null): MenuSnapshot {
         commandId: item.commandId,
         sublabel: item.sublabel,
         toolTip: item.toolTip,
-        ...(item.submenu
-          ? { submenu: { items: serialize(item.submenu.items, ytmdPath) } }
-          : {}),
+        ...(children ? { submenu: { items: children } } : {}),
       };
     });
   return { items: serialize(menu?.items ?? [], '') };

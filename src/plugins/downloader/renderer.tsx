@@ -7,6 +7,7 @@ import {
   isAlbumOrPlaylist,
   isMusicOrVideoTrack,
 } from '@/plugins/utils/renderer/check';
+import { observePopup } from '@/plugins/utils/renderer/observe-popup';
 import { getSongMenu } from '@/providers/dom-elements';
 import { getSongInfo } from '@/providers/song-info-front';
 
@@ -105,8 +106,5 @@ export const onPlayerApiReady = () => {
     buttonContainer,
   );
 
-  menuObserver.observe(document.querySelector('ytmusic-popup-container')!, {
-    childList: true,
-    subtree: true,
-  });
+  observePopup(menuObserver);
 };

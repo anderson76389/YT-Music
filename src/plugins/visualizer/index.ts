@@ -173,7 +173,7 @@ export default createPlugin({
     },
 
     createVisualizer(
-      this: { props: RenderProps },
+      this: { props: RenderProps; createVisualizer: (config: VisualizerPluginConfig) => void },
       config: VisualizerPluginConfig,
     ) {
       this.props.visualizerInstance?.destroy();
@@ -203,12 +203,25 @@ export default createPlugin({
         return;
       }
 
-      let canvas = document.querySelector<HTMLCanvasElement>('#visualizer');
-      if (!canvas) {
-        canvas = document.createElement('canvas');
-        canvas.id = 'visualizer';
-        visualizerContainer?.prepend(canvas);
+      document.querySelector('#visualizer')?.remove();
+      const bounds = visualizerContainer.getBoundingClientRect();
+      if (bounds.width < 1 || bounds.height < 1) {
+        const observer = new ResizeObserver(([entry]) => {
+          if (this.props.observer !== observer || !this.props.active) return;
+          if (entry.contentRect.width > 0 && entry.contentRect.height > 0) {
+            observer.disconnect();
+            this.createVisualizer(config);
+          }
+        });
+        this.props.observer = observer;
+        observer.observe(visualizerContainer);
+        return;
       }
+      const canvas = document.createElement('canvas');
+      canvas.id = 'visualizer';
+      canvas.width = Math.ceil(bounds.width);
+      canvas.height = Math.ceil(bounds.height);
+      visualizerContainer.prepend(canvas);
 
       const gainNode = this.props.audioContext.createGain();
       gainNode.gain.value = 1.25;
@@ -233,13 +246,13 @@ export default createPlugin({
       );
 
       const resizeVisualizer = () => {
-        if (canvas && visualizerContainer) {
-          const { width, height } =
-            window.getComputedStyle(visualizerContainer);
-          canvas.width = Math.ceil(parseFloat(width));
-          canvas.height = Math.ceil(parseFloat(height));
-        }
-        this.props.visualizerInstance?.resize(canvas.width, canvas.height);
+        if (!canvas.isConnected || !this.props.active) return;
+        const width = visualizerContainer.clientWidth;
+        const height = visualizerContainer.clientHeight;
+        if (!width || !height || (canvas.width === width && canvas.height === height)) return;
+        canvas.width = width;
+        canvas.height = height;
+        this.props.visualizerInstance?.resize(width, height);
       };
       resizeVisualizer();
 

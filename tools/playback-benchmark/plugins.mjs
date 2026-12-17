@@ -138,7 +138,17 @@ async function verifyPluginStartup(exe, root, url, config, ids) {
         return state.readySerial >= 2 && state.position > 0.4 && !state.paused;
       });
       const media = await tab.evaluate(() => window.bench.snapshot());
-      assert.deepEqual(media.errors, []);
+      // Chromium rejects a pending play() if the plugin pauses before
+      // decoding starts. A pause after playback starts resolves normally.
+      if (id === 'disable-autoplay') {
+        assert.ok(media.errors.length <= 2, 'at most one interruption per requested track');
+        for (const error of media.errors) {
+          assert.match(error, /^play: AbortError: The play\(\) request was interrupted by a call to pause\(\)/);
+        }
+        console.log('AUTOPLAY_PAUSE_AND_RESUME_OK', media.errors.length);
+      } else {
+        assert.deepEqual(media.errors, []);
+      }
       assert.deepEqual(errors, []);
       console.log('STARTUP_OK', id);
     } catch (error) {

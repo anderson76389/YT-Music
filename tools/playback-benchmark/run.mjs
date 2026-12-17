@@ -1,3 +1,4 @@
+import { verifyPluginMenus } from './plugins.mjs';
 import assert from 'node:assert/strict';
 import { promisify } from 'node:util';
 import { execFile, spawn, spawnSync } from 'node:child_process';
@@ -95,6 +96,7 @@ try{
   serverURL='http://127.0.0.1:'+server.address().port+'/history';
   const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
   for(const name of ['YT Music','yt-music']){const dir=join(appdata,name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'config.json'),JSON.stringify(config));}
+  await verifyPluginMenus(exe, root, serverURL, config);
   phase('startup');
   sampler=spawn('pwsh',['-NoProfile','-File',join(source,'sample.ps1'),'-Output',csv,'-PhaseFile',phaseFile,'-StopFile',stopFile],{windowsHide:true,stdio:['ignore','inherit','inherit']});
   const start=performance.now(),port=9222;
@@ -186,6 +188,18 @@ try{
   const expectedMenu = ['Votre chaîne','Changer de compte','Se déconnecter','Importer de la musique','Historique','Paramètres'];
   check('menu du compte filtre avant affichage et apres reconstruction',
     [menuCheck.first,menuCheck.second].every(rows=>JSON.stringify(rows)===JSON.stringify(expectedMenu)) && menuCheck.reused===7);
+  const header = await page.evaluate(() => {
+    const nav = document.querySelector('ytmusic-nav-bar');
+    const box = selector => nav.querySelector(selector).getBoundingClientRect();
+    const avatar = box('ytmusic-settings-button img'), brand = box('picture img');
+    return { height: nav.getBoundingClientRect().height, avatar: avatar.width, logo: brand.height,
+      offset: Math.abs(avatar.y + avatar.height / 2 - brand.y - brand.height / 2),
+      border: getComputedStyle(nav).borderBottomWidth,
+      divider: getComputedStyle(document.querySelector('#nav-bar-divider')).display };
+  });
+  console.log('HEADER', JSON.stringify(header));
+  check('entete compact sans trait, logo et avatar centres', header.height===64 && header.avatar===34 &&
+    header.logo===28 && header.offset<=2 && header.border==='0px' && header.divider==='none');
   phase('idle');await sleep(12000);
   const first=await page.evaluate(async()=>{await window.bench.resumeAudioContext();return window.bench.begin();});
   await waitReady(first);

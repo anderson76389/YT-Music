@@ -130,7 +130,7 @@ const PanelRenderer = (props: PanelRendererProps) => {
                 type={'normal'}
               />
             </Match>
-            <Match when={subItem().type === 'submenu'}>
+            <Match when={subItem().type === 'submenu' || (subItem().type === 'checkbox' && subItem().submenu)}>
               <PanelItem
                 chip={subItem().sublabel}
                 commandId={subItem().commandId}
@@ -139,6 +139,11 @@ const PanelRenderer = (props: PanelRendererProps) => {
                 name={subItem().label}
                 toolTip={subItem().toolTip}
                 type={'submenu'}
+                disabled={!subItem().enabled}
+                pluginSwitch={subItem().type === 'checkbox' ? {
+                  checked: subItem().checked,
+                  refresh: () => props.onClick?.(subItem().ytmdPath),
+                } : undefined}
               >
                 <PanelRenderer
                   items={subItem().submenu?.items ?? []}

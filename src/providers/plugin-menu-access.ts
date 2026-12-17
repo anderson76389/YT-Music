@@ -1,10 +1,8 @@
 import type { MenuItemConstructorOptions } from 'electron';
 
-/**
- * Le libellé principal d'un plugin doit être un interrupteur (checkbox),
- * pas un sous-menu sans effet. Les réglages secondaires sont optionnels.
- * Aucun accès dupliqué dans le menu Paramètres.
- */
+// Electron cannot combine checkbox and submenu on a native row.
+// Keep the switch first in the native submenu. The inline titlebar
+// projects it onto the parent row while keeping the original IPC paths.
 export function createPluginMenuEntries(
   toggle: MenuItemConstructorOptions,
   settings: MenuItemConstructorOptions[] | undefined,
@@ -13,11 +11,9 @@ export function createPluginMenuEntries(
 ): MenuItemConstructorOptions[] {
   if (!isEnabled || !settings?.length) return [toggle];
 
-  return [
-    toggle,
-    {
-      label: `${label} — Réglages`,
-      submenu: settings,
-    },
-  ];
+  return [{
+    id: 'ytmd-settings:' + toggle.id,
+    label,
+    submenu: [{ ...toggle, label: 'Activé' }, { type: 'separator' }, ...settings],
+  }];
 }

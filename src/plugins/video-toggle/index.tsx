@@ -307,10 +307,19 @@ export default createPlugin({
             }
           }
         });
-        playbackModeObserver.observe(
-          document.querySelector('#song-image #img.style-scope.yt-img-shadow')!,
-          { attributeFilter: ['src'] },
-        );
+        const attach = () => {
+          const image = document.querySelector('#song-image #img.style-scope.yt-img-shadow');
+          if (!image) return false;
+          playbackModeObserver.disconnect();
+          playbackModeObserver.observe(image, { attributeFilter: ['src'] });
+          return true;
+        };
+        if (!attach()) {
+          const onTrack = () => {
+            if (attach()) video?.removeEventListener('peard:src-changed', onTrack);
+          };
+          video?.addEventListener('peard:src-changed', onTrack);
+        }
       };
 
       if (config.mode !== 'native' && config.mode != 'disabled') {

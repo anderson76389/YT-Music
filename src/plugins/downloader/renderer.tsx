@@ -105,8 +105,20 @@ export const onPlayerApiReady = () => {
     buttonContainer,
   );
 
-  menuObserver.observe(document.querySelector('ytmusic-popup-container')!, {
-    childList: true,
-    subtree: true,
-  });
+  const attach = () => {
+    const popup = document.querySelector('ytmusic-popup-container');
+    if (!popup) return false;
+    menuObserver.disconnect();
+    menuObserver.observe(popup, { childList: true, subtree: true });
+    return true;
+  };
+  if (!attach()) {
+    // YouTube can create the popup host only after the first menu request.
+    const host = document.querySelector('ytmusic-app') ?? document.body;
+    const pending = new MutationObserver(() => {
+      if (attach()) pending.disconnect();
+    });
+    pending.observe(host, { childList: true });
+    window.addEventListener('pagehide', () => pending.disconnect(), { once: true });
+  }
 };

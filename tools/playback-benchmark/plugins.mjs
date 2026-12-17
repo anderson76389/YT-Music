@@ -112,7 +112,7 @@ async function verifyPluginStartup(exe, root, url, config, ids) {
       });
       const tab = await instance.firstWindow({timeout:15000});
       tab.setDefaultTimeout(15000);
-      tab.on('pageerror', err => errors.push(err.message));
+      tab.on('pageerror', err => errors.push(String(err.stack || err).slice(0,320)));
       tab.on('console', msg => {
         if (msg.type() === 'error' && /plugin|extension|API du lecteur/i.test(msg.text()))
           errors.push(msg.text().slice(0,200));
@@ -121,8 +121,18 @@ async function verifyPluginStartup(exe, root, url, config, ids) {
       await tab.waitForFunction(() => window.bench?.playerReady());
       assert.equal(await tab.evaluate(name => window.mainConfig.plugins.isEnabled(name), id), true);
       await tab.evaluate(async () => { await window.bench.resumeAudioContext(); window.bench.begin(); });
+      const resumeIfBlocked = async () => {
+        if (id !== 'disable-autoplay') return;
+        await tab.waitForFunction(() => {
+          const video = document.querySelector('video');
+          return video.readyState >= 2 && video.paused;
+        });
+        await tab.evaluate(() => document.querySelector('video').play());
+      };
+      await resumeIfBlocked();
       await tab.waitForFunction(() => window.bench.snapshot().position > 1);
       await tab.evaluate(() => document.querySelector('#next-button').click());
+      await resumeIfBlocked();
       await tab.waitForFunction(() => {
         const state = window.bench.snapshot();
         return state.readySerial >= 2 && state.position > 0.4 && !state.paused;

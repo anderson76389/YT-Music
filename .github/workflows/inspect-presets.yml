@@ -1,26 +1,15 @@
-name: Test du format des presets
+name: Inventaire des versions avant publication
 on:
   push:
     branches: [test/inspect-preset-format]
-permissions: {}
+permissions:
+  contents: read
 jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          npm install --ignore-scripts --no-audit butterchurn-presets@3.0.0-beta.4
-          node --input-type=module <<'JS'
-          globalThis.self=globalThis;
-          const {default:presets}=await import('butterchurn-presets');
-          function summary(p, depth=0) {
-            if(!p||depth>3)return;
-            console.log("DATA",depth,typeof p,Object.keys(p).length, Object.keys(p).slice(0,6), Object.keys(p).filter(k=>/fata morgana/i.test(k)).slice(0,3));
-            if(typeof p.getPresets==='function')summary(p.getPresets(),depth+1);
-            if(typeof p==='object')summary(Object.values(p)[0],depth+1);
-          }
-          summary(presets)
-          console.log('KEYS',Object.entries(presets).slice(0,5).map(([k,v])=>[k,typeof v,Object.keys(v||{}).slice(0,8)]))
-          JS
-          ls node_modules/butterchurn-presets/dist | head
-          head -45 node_modules/butterchurn-presets/README.md
-
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const list = await github.paginate(github.rest.repos.listReleases,{...context.repo,per_page:100})
+            console.log('VERSIONS',JSON.stringify(list.filter(r=>!r.draft).map(r=>[r.id,r.tag_name,r.assets.length])))

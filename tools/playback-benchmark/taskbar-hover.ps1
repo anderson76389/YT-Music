@@ -69,6 +69,13 @@ try {
     exit 0
   }
   Write-Output ('MAXIMIZED ' + [HoverTest]::Describe($hwnd))
+  # With the pointer away from the taskbar, the app must own the last
+  # content rows. Explorer itself may reserve its own activation pixel.
+  foreach ($offset in @(1, 2, 3, 4)) {
+    $owner = [HoverTest]::Root($x, ($bottom - $offset))
+    if ($owner -ne $hwnd -and $owner -ne $bar) { throw "Desktop exposed at bottom offset $offset" }
+  }
+  Write-Output 'PASS Maximized window covers bottom edge'
   foreach ($offset in @(90, 60, 30, 10, 5, 2, 1, 0)) {
     [HoverTest]::Move($x, ($bottom - $offset))
     Start-Sleep -Milliseconds 30

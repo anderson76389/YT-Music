@@ -145,20 +145,35 @@ ytmusic-nav-bar :is(.left-content, #left-content) > a > picture {
   height: 28px !important;
   object-fit: contain;
 }
-ytmusic-nav-bar ytmusic-settings-button :is(#avatar, #avatar-btn, yt-img-shadow, img) {
+/* Keep the account button's native hit area. Nested YouTube image wrappers
+ * can have their own padding, absolute offsets and placeholder aspect ratio. */
+ytmusic-nav-bar ytmusic-settings-button :is(#avatar-btn, button:has(#avatar, yt-img-shadow, img), tp-yt-paper-icon-button:has(#avatar)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 !important;
+  min-width: 34px !important;
+  min-height: 34px !important;
+}
+ytmusic-nav-bar ytmusic-settings-button :is(#avatar, yt-img-shadow, img) {
   display: block;
-  overflow: hidden;
   flex: none;
   box-sizing: border-box;
   width: 34px !important;
   height: 34px !important;
   max-width: none !important;
   max-height: none !important;
-  border-radius: 50%;
-  object-fit: cover;
-}
-ytmusic-nav-bar ytmusic-settings-button #avatar-btn {
   padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50%;
+  overflow: hidden;
+}
+ytmusic-nav-bar ytmusic-settings-button img {
+  position: static !important;
+  transform: none !important;
+  object-fit: cover !important;
+  object-position: center !important;
 }
 
 /* Conserver l'icône et le libellé centrés sur la même ligne, sans
@@ -324,6 +339,17 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
     contain-intrinsic-block-size: auto attr(data-ytmd-history-height px);
   }
 
+  html:not([data-ytmd-history-page]) #contents[data-ytmd-list-height] {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto attr(data-ytmd-list-height px);
+  }
+
+  html:not([data-ytmd-history-page]) ytmusic-carousel-shelf-renderer[data-ytmd-carousel-height] {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto attr(data-ytmd-carousel-height px);
+  }
+
+  html:not([data-ytmd-history-page]) #contents[data-ytmd-list-height] > ytmusic-responsive-list-item-renderer,
   html[data-ytmd-history-page] #contents[data-ytmd-history-height] > ytmusic-responsive-list-item-renderer {
     content-visibility: visible;
     contain-intrinsic-block-size: none;
@@ -332,16 +358,18 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
 
 /* Avoid starting a trail of fades as songs pass under a stationary mouse.
  * Hover controls, click targets and playback animations stay active. */
-html[data-ytmd-history-page] :is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer)
-  ytmusic-responsive-list-item-renderer :is(ytmusic-item-thumbnail-overlay-renderer, yt-img-shadow, #hover-overlays) {
+html :is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer, ytmusic-carousel-shelf-renderer, ytmusic-player-queue)
+  :is(ytmusic-responsive-list-item-renderer, ytmusic-two-row-item-renderer, ytmusic-player-queue-item) :is(ytmusic-item-thumbnail-overlay-renderer, yt-img-shadow, #hover-overlays) {
   transition-duration: 0s !important;
 }
 
 /* Repainting the moving list through glass at every frame is expensive.
  * Only suspend the fixed surfaces, never menus, track artwork or the player. */
-html[data-ytmd-history-scrolling] body.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background,
-html[data-ytmd-history-scrolling] body ytmusic-app-layout#layout :is(#nav-bar-background, #player-bar-background),
-html[data-ytmd-history-scrolling] body #ytmd-title-bar-main-panel {
+html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background,
+html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body ytmusic-app-layout#layout :is(#nav-bar-background, #player-bar-background),
+html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body #ytmd-title-bar-main-panel,
+html[data-ytmd-browse-scrolling] body.transparent-player-backdrop-filter #layout #search-page #tabs.stuck,
+html[data-ytmd-browse-scrolling] ytmusic-tabs.stuck {
   backdrop-filter: none !important;
 }
 

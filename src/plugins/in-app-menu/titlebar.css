@@ -3,11 +3,12 @@
   --menu-bar-height: 32px;
 }
 
-/* original style */
+/* The title bar is fixed. #content already reserves its height, so the
+ * scroll surface must still reach the bottom of the client area. */
 ytmusic-app-layout {
   overflow: auto scroll;
-  height: calc(100vh - var(--menu-bar-height, 32px));
-
+  box-sizing: border-box;
+  height: 100vh;
 }
 ytmusic-app-layout#layout {
   --ytmusic-nav-bar-offset: 0px;

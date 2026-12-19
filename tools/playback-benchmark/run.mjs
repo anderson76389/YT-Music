@@ -197,14 +197,19 @@ try{
     const nav = document.querySelector('ytmusic-nav-bar');
     const box = selector => nav.querySelector(selector).getBoundingClientRect();
     const avatar = box('ytmusic-settings-button img'), brand = box('picture img');
+    const button = box('#avatar-btn');
+    const avatarStyle = getComputedStyle(nav.querySelector('ytmusic-settings-button img'));
     return { height: nav.getBoundingClientRect().height, avatar: avatar.width, logo: brand.height,
+      centered: Math.abs(avatar.x + avatar.width / 2 - button.x - button.width / 2) < 1 &&
+        Math.abs(avatar.y + avatar.height / 2 - button.y - button.height / 2) < 1 &&
+        avatar.height === 34 && avatarStyle.objectPosition === '50% 50%' && avatarStyle.objectFit === 'cover',
       offset: Math.abs(avatar.y + avatar.height / 2 - brand.y - brand.height / 2),
       border: getComputedStyle(nav).borderBottomWidth,
       divider: getComputedStyle(document.querySelector('#nav-bar-divider')).display };
   });
   console.log('HEADER', JSON.stringify(header));
   check('entete compact sans trait, logo et avatar centres', header.height===64 && header.avatar===34 &&
-    header.logo===28 && header.offset<=2 && header.border==='0px' && header.divider==='none');
+    header.centered && header.logo===28 && header.offset<=2 && header.border==='0px' && header.divider==='none');
   phase('idle');await sleep(12000);
   const first=await page.evaluate(async()=>{await window.bench.resumeAudioContext();return window.bench.begin();});
   await waitReady(first);

@@ -1,3 +1,4 @@
+import { checkBrowse } from './browse-browser.mjs';
 import { checkFastWheel } from './history-fast-wheel.mjs';
 import { checkHistory } from './history-browser.mjs';
 import assert from 'node:assert/strict';
@@ -6,7 +7,7 @@ import { chromium } from '@playwright/test';
 
 let server,browser;
 try {
-  server=await createServer({configFile:false,server:{host:'127.0.0.1',port:5181,strictPort:true}});
+  server=await createServer({configFile:false,optimizeDeps:{entries:['tools/validation/guide-browser.html']},server:{host:'127.0.0.1',port:5181,strictPort:true}});
   await server.listen();
   browser=await chromium.launch();
   const page=await browser.newPage({viewport:{width:1440,height:900}});
@@ -38,4 +39,7 @@ try {
   await page.goto('http://127.0.0.1:5181/tools/validation/guide-browser.html');
   await page.waitForFunction(()=>typeof window.fitGuide==='function');
   await checkFastWheel(page);
+  await page.goto('http://127.0.0.1:5181/tools/validation/guide-browser.html');
+  await page.waitForFunction(()=>typeof window.fitGuide==='function');
+  await checkBrowse(page);
 } finally { await browser?.close(); await server?.close(); }

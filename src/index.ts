@@ -48,8 +48,7 @@ import {
 } from '@/providers/protocol-handler';
 import { setupSongInfo } from '@/providers/song-info';
 import { setupWindowsThumbnailControls } from '@/providers/windows-thumbnail-controls';
-import { setupWindowsTaskbarOrder } from '@/providers/windows-taskbar-order';
-import { setupWindowsTaskbarEdge } from '@/providers/windows-taskbar-edge';
+import { isWindowFullscreen, registerTransparentFullscreen, setupWindowsTaskbarOrder } from '@/providers/windows-taskbar-order';
 import { openMiniPlayer, setupMiniPlayer } from '@/providers/mini-player';
 import { setUpTray } from '@/tray';
 import { LoggerPrefix } from '@/utils';
@@ -627,9 +626,9 @@ async function createMainWindow() {
   };
 
   const win = new BrowserWindow(electronWindowSettings);
+  if (is.windows() && useTransparentWindow) registerTransparentFullscreen(win);
   const taskbarOrderReady = is.windows() && app.isPackaged
     ? await setupWindowsTaskbarOrder(win) : true;
-  if (is.windows() && useInlineMenu) setupWindowsTaskbarEdge(win);
   traceStartup('window-created', String(win.id));
   if (smokeOutputPath) {
     win.webContents.on('did-start-loading', () => traceStartup('did-start-loading'));
@@ -709,8 +708,12 @@ async function createMainWindow() {
     : config.defaultConfig.url;
   win.on('closed', onClosed);
 
+  // Fullscreen bounds are temporary, not the next restored window size.
+  let htmlFullscreen = false;
+  win.webContents.on('enter-html-full-screen', () => { htmlFullscreen = true; });
+  win.webContents.on('leave-html-full-screen', () => { htmlFullscreen = false; });
   win.on('move', () => {
-    if (win.isMaximized()) {
+    if (win.isMaximized() || isWindowFullscreen(win) || htmlFullscreen || win.isMinimized()) {
       return;
     }
 
@@ -721,6 +724,7 @@ async function createMainWindow() {
   let winWasMaximized: boolean;
 
   win.on('resize', () => {
+    if (isWindowFullscreen(win) || htmlFullscreen || win.isMinimized()) return;
     const [width, height] = win.getSize();
     const isMaximized = win.isMaximized();
 

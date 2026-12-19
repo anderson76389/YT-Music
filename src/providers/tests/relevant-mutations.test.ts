@@ -22,3 +22,21 @@ test('ignores unrelated carousel mutations but detects replaced and changed navi
   expect(hasRelevantMutation([make(doc.body, [wrapper])], selector)).toBe(true);
   expect(hasRelevantMutation([make(doc.body, [doc.createTextNode('text')])], selector)).toBe(false);
 });
+
+test('skips track and carousel subtrees without losing a simultaneous player replacement', () => {
+  const view = new Window();
+  const doc = view.document as unknown as Document;
+  const list = doc.createElement('div');
+  const bar = doc.createElement('ytmusic-player-bar');
+  const items = ['ytmusic-responsive-list-item-renderer', 'ytmusic-two-row-item-renderer'].map((tag) => {
+    const item = doc.createElement(tag);
+    item.innerHTML = '<div><span>Cover</span></div>';
+    item.querySelector = () => { throw new Error('Scanned music item'); };
+    return item;
+  });
+  const changed = (target: Node, addedNodes: Node[], removedNodes: Node[] = []) =>
+    ({ target, addedNodes, removedNodes }) as unknown as MutationRecord;
+  const batch = [changed(list, items, items), changed(items[0].firstElementChild!, [items[1]])];
+  expect(hasRelevantMutation(batch, '#guide', 'ytmusic-player-bar')).toBe(false);
+  expect(hasRelevantMutation([...batch, changed(list, [bar])], '#guide', 'ytmusic-player-bar')).toBe(true);
+});

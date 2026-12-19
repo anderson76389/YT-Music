@@ -9,6 +9,15 @@ async function verifyWindowBounds(app, page) {
   const win = await app.browserWindow(page);
   const display = await app.evaluate(({ screen }) => screen.getPrimaryDisplay());
   const initial = await win.evaluate(w => w.getBounds());
+  const toggle = async () => {
+    const toggled = await page.evaluate(async () => {
+      const menu = await window.ipcRenderer.invoke('get-menu');
+      const entry = menu.items.flatMap(item => item.submenu?.items ?? [])
+        .find(item => item.id === 'ytmd-fullscreen');
+      return entry && window.ipcRenderer.invoke('peard:menu-event', entry.ytmdPath);
+    });
+    assert.equal(toggled, true, 'Full screen menu command');
+  };
   const waitForBounds = async (label, area, fullscreen, exact = false) => {
     let last;
     for (let i = 0; i < 50; i++) {
@@ -16,7 +25,9 @@ async function verifyWindowBounds(app, page) {
       last = await win.evaluate(w => ({ ...w.getContentBounds(), fullscreen: w.isFullScreen() }));
       const edges = [area.x - last.x, area.y - last.y,
         last.x + last.width - area.x - area.width, last.y + last.height - area.y - area.height];
-      if (last.fullscreen === fullscreen && edges.every(d => exact ? Math.abs(d) <= 1 : d >= -1)) {
+      // The bounds, saved normal size and second toggle are authoritative
+      // for transparent windows. Electron's flag alone can stay false.
+      if ((fullscreen || !last.fullscreen) && edges.every(d => exact ? Math.abs(d) <= 1 : d >= -1)) {
         console.log('WINDOW_BOUNDS', label, JSON.stringify({ area, last }));
         return;
       }
@@ -32,9 +43,16 @@ async function verifyWindowBounds(app, page) {
   await waitForBounds('maximized', area, false);
   await win.evaluate(w => w.unmaximize());
   await waitForBounds('restored', normal, false, true);
-  await win.evaluate(w => w.setFullScreen(true));
-  await waitForBounds('fullscreen', display.bounds, true);
-  await win.evaluate(w => w.setFullScreen(false));
+  const savedSize = async () => {
+    await new Promise(resolve => setTimeout(resolve, 800));
+    return page.evaluate(() => window.mainConfig.get('window-size'));
+  };
+  const before = await savedSize();
+  assert.deepEqual(before, { width: normal.width, height: normal.height });
+  await toggle();
+  await waitForBounds('fullscreen', display.bounds, true, true);
+  assert.deepEqual(await savedSize(), before, 'Fullscreen replaced the saved normal size');
+  await toggle();
   await waitForBounds('after-fullscreen', normal, false, true);
   await win.evaluate((w, rect) => w.setBounds(rect), initial);
   await win.dispose();

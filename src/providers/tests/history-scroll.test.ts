@@ -84,10 +84,55 @@ test('history groups only small track lists and leaves pagination and large days
     list.prepend(track());
     await view.happyDOM.waitUntilComplete();
     expect(height()).toBe('168');
-    list.append(...Array.from({ length: 40 }, track));
+    list.append(...Array.from({ length: 61 }, track));
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBe(String(64 * 56));
+    list.append(track());
     await view.happyDOM.waitUntilComplete();
     expect(height()).toBeNull();
     expect(first.parentElement).toBe(list);
+  } finally {
+    stop();
+    await view.happyDOM.close();
+  }
+});
+
+test('only history scrolling defers dates and leaving cancels pending work', async () => {
+  const view = new Window({ url: 'https://music.youtube.com/history' });
+  const doc = view.document as unknown as Document;
+  doc.body.innerHTML = `
+    <aside></aside>
+    <main><ytmusic-browse-response>
+      <ytmusic-shelf-renderer><h2>Today</h2></ytmusic-shelf-renderer>
+    </ytmusic-browse-response></main>`;
+  const stop = setupHistoryPolish(doc);
+  const marker = 'data-ytmd-history-scrolling';
+  const scroll = (selector: string) => {
+    view.document.querySelector(selector)!.dispatchEvent(new view.Event('scroll'));
+  };
+  try {
+    await view.happyDOM.waitUntilComplete();
+    scroll('aside');
+    expect(doc.documentElement.hasAttribute(marker)).toBe(false);
+    scroll('main');
+    scroll('main');
+    expect(doc.documentElement.hasAttribute(marker)).toBe(true);
+    const heading = doc.querySelector('h2')!;
+    heading.textContent = 'Yesterday';
+    await new Promise<void>((resolve) => view.requestAnimationFrame(() => resolve()));
+    expect(heading.textContent).toBe('Yesterday');
+    await view.happyDOM.waitUntilComplete();
+    expect(heading.textContent).toBe('Hier');
+    expect(doc.documentElement.hasAttribute(marker)).toBe(false);
+
+    scroll('main');
+    view.history.pushState(null, '', '/library');
+    view.dispatchEvent(new view.Event('yt-navigate-finish'));
+    scroll('main');
+    expect(doc.documentElement.hasAttribute(marker)).toBe(false);
+    heading.textContent = 'Today';
+    await view.happyDOM.waitUntilComplete();
+    expect(heading.textContent).toBe('Today');
   } finally {
     stop();
     await view.happyDOM.close();

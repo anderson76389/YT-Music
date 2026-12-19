@@ -330,6 +330,21 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
   }
 }
 
+/* Avoid starting a trail of fades as songs pass under a stationary mouse.
+ * Hover controls, click targets and playback animations stay active. */
+html[data-ytmd-history-page] :is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer)
+  ytmusic-responsive-list-item-renderer :is(ytmusic-item-thumbnail-overlay-renderer, yt-img-shadow, #hover-overlays) {
+  transition-duration: 0s !important;
+}
+
+/* Repainting the moving list through glass at every frame is expensive.
+ * Only suspend the fixed surfaces, never menus, track artwork or the player. */
+html[data-ytmd-history-scrolling] body.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background,
+html[data-ytmd-history-scrolling] body ytmusic-app-layout#layout :is(#nav-bar-background, #player-bar-background),
+html[data-ytmd-history-scrolling] body #ytmd-title-bar-main-panel {
+  backdrop-filter: none !important;
+}
+
 /* Expanded music videos: the control bar is an invisible hit area until
  * hovered or reached with the keyboard. No reflow or audio-player changes. */
 ytmusic-app-layout#layout[data-ytmd-expanded-video] ytmusic-player-bar,

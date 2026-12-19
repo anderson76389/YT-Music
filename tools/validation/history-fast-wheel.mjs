@@ -89,8 +89,16 @@ export async function checkFastWheel(page) {
     }));
     await page.waitForFunction(() => document.querySelector('ytmusic-shelf-renderer:last-child h2').textContent === 'Hier');
     const days = glass ? 84 : 82;
+    assert.equal(await page.locator('[data-ytmd-history-height]').count(), days);
+    assert.equal(await page.locator('#nav-bar-background').evaluate(el => getComputedStyle(el).backdropFilter),
+      glass ? 'blur(8px)' : 'none');
     assert.equal(await page.locator('#layout').evaluate(el => el.scrollHeight), days * (40 + 48 * 56));
   }
+  // Check effects separately so style reads don't distort the measurements.
+  assert.equal(await page.evaluate(() => {
+    document.getElementById('layout').dispatchEvent(new Event('scroll'));
+    return getComputedStyle(document.getElementById('nav-bar-background')).backdropFilter;
+  }), 'none');
   await cdp.detach();
   await page.evaluate(() => window.stopHistory());
 }

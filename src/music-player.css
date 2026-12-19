@@ -309,10 +309,11 @@ ytmusic-app-layout#layout:not([player-visible]):not([player-page-open]):not([pla
   display: none !important;
 }
 
-/* Native history: skip layout/painting for distant day groups, with an
- * intrinsic fallback that becomes the measured size after first layout.
- * The native continuation and focused/hovered groups retain normal layout. */
-html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-item-renderer:not(:focus-within):not(:hover) {
+/* Defer offscreen tracks in vertical lists, including history groups
+ * whose headings have not loaded yet. Leave carousel sizing, continuation
+ * sentinels and keyboard focus alone. Keep containment stable on hover. */
+ytmusic-section-list-renderer :is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer) > #contents > ytmusic-responsive-list-item-renderer:not(:focus-within),
+html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-item-renderer:not(:focus-within) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 56px;
 }

@@ -57,3 +57,39 @@ test("history skips appended tracks and still formats new groups and late headin
     await view.happyDOM.close();
   }
 });
+
+test('history groups only small track lists and leaves pagination and large days independent', async () => {
+  const view = new Window({ url: 'https://music.youtube.com/browse/FEmusic_history' });
+  const doc = view.document as unknown as Document;
+  doc.body.innerHTML = `
+    <ytmusic-browse-response>
+      <ytmusic-shelf-renderer>
+        <div id="contents"></div>
+      </ytmusic-shelf-renderer>
+    </ytmusic-browse-response>`;
+  const list = doc.getElementById('contents')!;
+  const track = () => doc.createElement('ytmusic-responsive-list-item-renderer');
+  const first = track();
+  list.append(first, track(), doc.createElement('template'));
+  const stop = setupHistoryPolish(doc);
+  const height = () => list.getAttribute('data-ytmd-history-height');
+  try {
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBe('112');
+    const more = doc.createElement('ytmusic-continuation-item-renderer');
+    list.append(more);
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBeNull();
+    more.remove();
+    list.prepend(track());
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBe('168');
+    list.append(...Array.from({ length: 40 }, track));
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBeNull();
+    expect(first.parentElement).toBe(list);
+  } finally {
+    stop();
+    await view.happyDOM.close();
+  }
+});

@@ -1,4 +1,4 @@
-import { BROWSE_ITEMS } from './relevant-mutations';
+import { BROWSE_CONTENT } from './relevant-mutations';
 
 const TOAST = 'tp-yt-paper-toast, yt-paper-toast, ytmusic-toast, yt-toast';
 const NOTIFICATION = 'ytmusic-notification-action-renderer, yt-notification-action-renderer';
@@ -94,14 +94,14 @@ export function setupToastDismiss(doc: Document = document): () => void {
     sync(toast);
   };
   const collect = (element: Element) => {
-    if (element.matches(BROWSE_ITEMS)) return;
+    if (element.matches(BROWSE_CONTENT)) return;
     if (element.matches(SELECTOR)) register(element);
     if (element.childElementCount) element.querySelectorAll(SELECTOR).forEach(register);
   };
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       if (!record.addedNodes.length) continue;
-      if (record.target.nodeType === 1 && (record.target as Element).closest(BROWSE_ITEMS)) continue;
+      if (record.target.nodeType === 1 && (record.target as Element).closest(BROWSE_CONTENT)) continue;
       for (const node of record.addedNodes) if (node.nodeType === 1) collect(node as Element);
     }
     if (records.some((record) => record.removedNodes.length > 0)) {

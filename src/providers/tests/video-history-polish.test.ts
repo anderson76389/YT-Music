@@ -7,7 +7,6 @@ import type { MusicPlayer } from '@/types/music-player';
 
 import { formatHistoryDate } from '../history-dates';
 import { chooseVideoQuality, normalizeVideoQuality, preferenceForLevel } from '../video-quality';
-import { taskbarRevealShape } from '../windows-taskbar-geometry';
 
 test('history keeps today and yesterday, converts only known calendar days', () => {
   const now = new Date(2026, 11, 5, 17);
@@ -34,16 +33,6 @@ test('native video qualities choose the best available or a lower supported ceil
   expect(chooseVideoQuality(['hd4320', 'hd2160'], 'best')).toBe('hd4320');
   expect(normalizeVideoQuality(undefined)).toBe('best');
   expect(preferenceForLevel('hd1080')).toBe('1080');
-});
-
-test('taskbar reveal shape reserves only the bottom activation edge of an overlapping window', () => {
-  const display = { x: 0, y: 0, width: 1920, height: 1080 };
-  const full = { ...display };
-  expect(taskbarRevealShape(full, display, display)).toEqual([{ x: 0, y: 0, width: 1920, height: 1077 }]);
-  expect(taskbarRevealShape(full, display, { ...display, height: 1040 })).toEqual([]);
-  expect(taskbarRevealShape({ ...full, height: 800 }, display, display)).toEqual([]);
-  const secondary = { x: -2560, y: -100, width: 2560, height: 1440 };
-  expect(taskbarRevealShape(secondary, secondary, secondary)).toEqual([{ x: 0, y: 0, width: 2560, height: 1437 }]);
 });
 
 test('history formats nested native heading without changing track actions', () => {

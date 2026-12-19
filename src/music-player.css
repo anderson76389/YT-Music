@@ -145,20 +145,35 @@ ytmusic-nav-bar :is(.left-content, #left-content) > a > picture {
   height: 28px !important;
   object-fit: contain;
 }
-ytmusic-nav-bar ytmusic-settings-button :is(#avatar, #avatar-btn, yt-img-shadow, img) {
+/* Keep the account button's native hit area. Nested YouTube image wrappers
+ * can have their own padding, absolute offsets and placeholder aspect ratio. */
+ytmusic-nav-bar ytmusic-settings-button :is(#avatar-btn, button:has(yt-img-shadow), tp-yt-paper-icon-button:has(#avatar)) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 0 !important;
+  min-width: 34px;
+  min-height: 34px;
+}
+ytmusic-nav-bar ytmusic-settings-button :is(#avatar, yt-img-shadow, img) {
   display: block;
-  overflow: hidden;
   flex: none;
   box-sizing: border-box;
   width: 34px !important;
   height: 34px !important;
   max-width: none !important;
   max-height: none !important;
-  border-radius: 50%;
-  object-fit: cover;
-}
-ytmusic-nav-bar ytmusic-settings-button #avatar-btn {
   padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50%;
+  overflow: hidden;
+}
+ytmusic-nav-bar ytmusic-settings-button img {
+  position: static !important;
+  transform: none !important;
+  object-fit: cover !important;
+  object-position: center !important;
 }
 
 /* Conserver l'icône et le libellé centrés sur la même ligne, sans

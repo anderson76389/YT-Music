@@ -5,6 +5,31 @@ import { isHistoryPath } from './sidebar-polish';
 const SHELVES = 'ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer';
 const HEADER = '#header #title, #title.ytmusic-shelf-renderer, #title.ytmusic-playlist-shelf-renderer, h2, h3';
 
+const TRACK = 'ytmusic-responsive-list-item-renderer';
+const HEIGHT = 'data-ytmd-history-height';
+const MAX_GROUP_ROWS = 32;
+
+// Count only direct native rows. Never read layout, wrap children, or defer a
+// pagination sentinel. Keep unusually large days on the per-row CSS fallback.
+function updateGroup(list: Element): void {
+  let rows = 0;
+  if (list.childElementCount <= MAX_GROUP_ROWS + 2) {
+    for (const child of list.children) {
+      if (child.localName === TRACK && !child.hasAttribute('hidden')) rows++;
+      else if (!child.matches('template, dom-repeat')) {
+        rows = 0;
+        break;
+      }
+    }
+  }
+  if (rows < 2 || rows > MAX_GROUP_ROWS) {
+    list.removeAttribute(HEIGHT);
+    return;
+  }
+  const estimate = String(rows * 56);
+  if (list.getAttribute(HEIGHT) !== estimate) list.setAttribute(HEIGHT, estimate);
+}
+
 export function polishHistoryShelf(shelf: Element, now = new Date()): void {
   const header = shelf.querySelector<HTMLElement>(HEADER);
   if (!header || header.closest(BROWSE_ITEMS)) return;
@@ -36,25 +61,46 @@ export function setupHistoryPolish(doc: Document = document): () => void {
   let frame: number | undefined;
   let routeObserver: MutationObserver | undefined;
   const pending = new Set<Element>();
+  const lists = new Set<Element>();
+  const clear = () => {
+    pending.clear();
+    lists.clear();
+  };
   const flush = () => {
     frame = undefined;
-    if (!isHistoryPath(view.location.pathname)) { pending.clear(); return; }
-    for (const shelf of pending) if (shelf.isConnected && root?.contains(shelf)) polishHistoryShelf(shelf);
-    pending.clear();
+    if (root?.isConnected && isHistoryPath(view.location.pathname)) {
+      const now = new Date();
+      for (const shelf of pending) {
+        if (root.contains(shelf)) polishHistoryShelf(shelf, now);
+      }
+      for (const list of lists) {
+        if (root.contains(list) && list.parentElement?.matches(SHELVES)) updateGroup(list);
+      }
+    }
+    clear();
   };
-  const collectShelves = (element: Element) => {
-    if (element.matches(SHELVES)) pending.add(element);
-    else if (element.childElementCount) {
-      element.querySelectorAll(SHELVES).forEach((item) => pending.add(item));
+  const addShelf = (shelf: Element) => {
+    pending.add(shelf);
+    for (const child of shelf.children) {
+      if (child.id === 'contents') lists.add(child);
     }
   };
+  const collectShelves = (element: Element) => {
+    if (element.matches(SHELVES)) addShelf(element);
+    else if (element.childElementCount) element.querySelectorAll(SHELVES).forEach(addShelf);
+  };
   const schedule = () => {
-    if (frame === undefined && pending.size) frame = view.requestAnimationFrame(flush);
+    if (frame === undefined && (pending.size || lists.size)) frame = view.requestAnimationFrame(flush);
   };
   const observer = new view.MutationObserver((records) => {
     for (const record of records) {
       const target = record.target instanceof view.Element ? record.target : record.target.parentElement;
-      if (!target || target.closest(BROWSE_ITEMS)) continue;
+      if (!target) continue;
+      if (target.id === 'contents' && target.parentElement?.matches(SHELVES)) {
+        lists.add(target);
+        continue;
+      }
+      if (target.closest(BROWSE_ITEMS)) continue;
 
       // A day can arrive as a complete shelf or receive its title later.
       // Within a shelf only heading changes require reformatting the date.
@@ -66,9 +112,9 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       for (const node of record.addedNodes) {
         if (!(node instanceof view.Element) || node.matches(BROWSE_ITEMS)) continue;
         if (!shelf) collectShelves(node);
+        else if (target === shelf && node.id === 'contents') lists.add(node);
         else if (node.matches(HEADER) || (node.childElementCount && node.querySelector(HEADER))) {
           pending.add(shelf);
-          break;
         }
       }
     }
@@ -81,7 +127,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       observer.disconnect();
       routeObserver?.disconnect();
       root = null;
-      pending.clear();
+      clear();
       return;
     }
     const next = doc.querySelector('ytmusic-browse-response:not([hidden]) ytmusic-section-list-renderer') ??
@@ -90,7 +136,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
     if (!next) {
       observer.disconnect();
       root = null;
-      pending.clear();
+      clear();
       if (!routeObserver) routeObserver = new view.MutationObserver(attach);
       routeObserver.observe(doc.documentElement, { childList: true, subtree: true });
       return;
@@ -98,7 +144,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
     routeObserver?.disconnect();
     if (next !== root) {
       observer.disconnect();
-      pending.clear();
+      clear();
       root = next;
       collectShelves(root);
       observer.observe(root, { childList: true, subtree: true, characterData: true });
@@ -112,7 +158,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
     observer.disconnect();
     routeObserver?.disconnect();
     if (frame !== undefined) view.cancelAnimationFrame(frame);
-    pending.clear();
+    clear();
     doc.documentElement.removeAttribute('data-ytmd-history-page');
     view.removeEventListener('yt-navigate-finish', attach);
     view.removeEventListener('popstate', attach);

@@ -1,3 +1,4 @@
+import { checkHistory } from './history-browser.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
@@ -32,4 +33,5 @@ try {
   await page.evaluate(()=>window.fitGuide());
   assert.equal(await page.locator('[data-ytmd-guide-fit]').count(),0);
   console.log('GUIDE_BROWSER_PASS: clipping chain, scroll, resize, stopped playback, fullscreen reset');
+  await checkHistory(page);
 } finally { await browser?.close(); await server?.close(); }

@@ -1,5 +1,5 @@
 import { accountMenuSelector, discoverAccountMenus } from './account-menu';
-import { hasRelevantMutation } from './relevant-mutations';
+import { BROWSE_CONTENT, hasRelevantMutation } from './relevant-mutations';
 import { clearGuideViewport, syncGuideViewport, type GuideViewportState } from './guide-viewport';
 
 import type { MusicPlayerAppElement } from '@/types/music-player-app-element';
@@ -302,6 +302,8 @@ export function setupSidebarPolish(doc: Document = document): () => void {
   discoverAccountMenus(doc.documentElement);
   const observer = new MutationObserver((records) => {
     for (const record of records) {
+      if (!record.addedNodes.length || (record.target.nodeType === 1 &&
+        (record.target as Element).closest(BROWSE_CONTENT))) continue;
       for (const node of record.addedNodes) {
         if (node.nodeType !== 1) continue;
         const element = node as Element;

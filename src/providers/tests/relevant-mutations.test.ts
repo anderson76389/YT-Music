@@ -28,7 +28,7 @@ test('skips track and carousel subtrees without losing a simultaneous player rep
   const doc = view.document as unknown as Document;
   const list = doc.createElement('div');
   const bar = doc.createElement('ytmusic-player-bar');
-  const items = ['ytmusic-responsive-list-item-renderer', 'ytmusic-two-row-item-renderer'].map((tag) => {
+  const items = ['ytmusic-responsive-list-item-renderer', 'ytmusic-two-row-item-renderer', 'ytmusic-shelf-renderer', 'ytmusic-playlist-shelf-renderer'].map((tag) => {
     const item = doc.createElement(tag);
     item.innerHTML = '<div><span>Cover</span></div>';
     item.querySelector = () => { throw new Error('Scanned music item'); };

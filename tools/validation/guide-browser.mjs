@@ -1,3 +1,4 @@
+import { checkFastWheel } from './history-fast-wheel.mjs';
 import { checkHistory } from './history-browser.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -34,4 +35,7 @@ try {
   assert.equal(await page.locator('[data-ytmd-guide-fit]').count(),0);
   console.log('GUIDE_BROWSER_PASS: clipping chain, scroll, resize, stopped playback, fullscreen reset');
   await checkHistory(page);
+  await page.goto('http://127.0.0.1:5181/tools/validation/guide-browser.html');
+  await page.waitForFunction(()=>typeof window.fitGuide==='function');
+  await checkFastWheel(page);
 } finally { await browser?.close(); await server?.close(); }

@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+
+// Real wheel input, local covers and native-shaped rows. rAF samples renderer
+// pacing, not GPU presentation. Don't turn a shared CI runner into an FPS gate.
+export async function checkFastWheel(page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addStyleTag({ content: `
+    ytmusic-browse-response, ytmusic-section-list-renderer, ytmusic-shelf-renderer { display: block }
+    ytmusic-responsive-list-item-renderer { display: flex; align-items: center; gap: 20px; height: 56px }
+    ytmusic-responsive-list-item-renderer:hover { background: #ccc }
+    ytmusic-item-thumbnail-overlay-renderer { opacity: 0; transition: opacity 200ms }
+    ytmusic-responsive-list-item-renderer:hover ytmusic-item-thumbnail-overlay-renderer { opacity: 1 }
+    h2 { margin: 0; height: 40px }
+    #nav-bar-background { position: fixed; top: 0; width: 100%; height: 64px; z-index: 1 }
+    .glass #nav-bar-background { backdrop-filter: blur(8px) }
+  ` });
+  await page.evaluate(async () => {
+    const { setupHistoryPolish } = await import('/src/providers/history-polish.ts');
+    history.pushState(null, '', '/history');
+    document.body.innerHTML = `<ytmusic-app-layout id="layout"><div id="nav-bar-background"></div>
+      <ytmusic-browse-response><ytmusic-section-list-renderer></ytmusic-section-list-renderer></ytmusic-browse-response>
+    </ytmusic-app-layout>`;
+    const layout = document.getElementById('layout');
+    const section = layout.querySelector('ytmusic-section-list-renderer');
+    const cover = document.createElement('canvas');
+    cover.width = cover.height = 96;
+    const ctx = cover.getContext('2d');
+    ctx.fillStyle = '#438';
+    ctx.fillRect(0, 0, 96, 96);
+    ctx.fillStyle = '#eee';
+    ctx.font = '56px sans-serif';
+    ctx.fillText('♫', 20, 64);
+    const row = `<ytmusic-responsive-list-item-renderer>
+      <yt-img-shadow><img width="40" height="40" src="${cover.toDataURL()}"></yt-img-shadow>
+      <ytmusic-item-thumbnail-overlay-renderer><button>Lire</button></ytmusic-item-thumbnail-overlay-renderer>
+      <a href="#song">Titre</a><span><a href="#artist">Artiste</a> • Album</span>
+      <span>3:45</span><button>Menu</button>
+    </ytmusic-responsive-list-item-renderer>`;
+    const day = document.createElement('ytmusic-shelf-renderer');
+    day.innerHTML = '<h2>Yesterday</h2><div id="contents">' + row.repeat(48) + '</div>';
+    for (let i = 0; i < 80; i++) section.append(day.cloneNode(true));
+    window.stopHistory = setupHistoryPolish();
+    window.startBurst = () => {
+      const frames = [];
+      let id;
+      const sample = time => {
+        frames.push(time);
+        id = requestAnimationFrame(sample);
+      };
+      id = requestAnimationFrame(sample);
+      let events = 0;
+      const paginate = () => {
+        events++;
+        if (events === 12 || events === 28) section.append(day.cloneNode(true));
+      };
+      layout.addEventListener('scroll', paginate, { passive: true });
+      window.finishBurst = () => {
+        cancelAnimationFrame(id);
+        layout.removeEventListener('scroll', paginate);
+        return { frames, events };
+      };
+    };
+  });
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Performance.enable');
+  const taskMs = async () => (await cdp.send('Performance.getMetrics')).metrics
+    .find(metric => metric.name === 'TaskDuration').value * 1000;
+  await page.mouse.move(450, 450);
+  for (const glass of [false, true]) {
+    await page.evaluate(enabled => document.body.classList.toggle('glass', enabled), glass);
+    await page.waitForFunction(() => document.querySelector('ytmusic-shelf-renderer:last-child h2').textContent === 'Hier');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const start = await taskMs();
+    await page.evaluate(() => window.startBurst());
+    for (let i = 0; i < 48; i++) await page.mouse.wheel(0, 1440);
+    await page.waitForFunction(() => document.getElementById('layout').scrollTop >= 69119);
+    for (let i = 0; i < 48; i++) await page.mouse.wheel(0, -1440);
+    await page.waitForFunction(() => document.getElementById('layout').scrollTop <= 1);
+    const { frames, events } = await page.evaluate(() => window.finishBurst());
+    const cpuMs = Math.round(await taskMs() - start);
+    const gaps = frames.slice(1).map((t, i) => t - frames[i]).sort((a, b) => a - b);
+    assert.ok(gaps.length && events >= 28);
+    console.log('HISTORY_FAST_WHEEL', JSON.stringify({
+      glass, events, cpuMs, frames: gaps.length,
+      fps: +(1000 * gaps.length / (frames.at(-1) - frames[0])).toFixed(2),
+      p95Ms: +gaps[Math.ceil(gaps.length * 0.95) - 1].toFixed(2),
+      worstMs: +gaps.at(-1).toFixed(2),
+      over17ms: gaps.filter(ms => ms > 17).length,
+    }));
+    await page.waitForFunction(() => document.querySelector('ytmusic-shelf-renderer:last-child h2').textContent === 'Hier');
+    const days = glass ? 84 : 82;
+    assert.equal(await page.locator('#layout').evaluate(el => el.scrollHeight), days * (40 + 48 * 56));
+  }
+  await cdp.detach();
+  await page.evaluate(() => window.stopHistory());
+}

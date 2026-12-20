@@ -1,4 +1,4 @@
-name: Comparer quatre cadences de chargement après correction du filtre DOM
+name: Évaluer le découpage protégé des continuations et l’ordre des morceaux Windows
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -30,6 +30,390 @@ jobs:
           python -m pip install --disable-pip-version-check pillow==11.3.0
           python tools/generate_ytmusic_icons.py
           pnpm install --frozen-lockfile
+          @'
+          // YouTube normally replaces one continuation marker with up to 100 tracks
+          // synchronously. Restrict pacing to that exact append on a verified shelf.
+          // All nodes, event handlers and menus are still created by the native stamper.
+          type Item = { musicResponsiveListItemRenderer?: unknown; continuationItemRenderer?: unknown };
+          type Change = { index: number; addedCount: number; object: Item[]; removed: Item[] };
+          type Changes = { indexSplices?: Change[] };
+          type Shelf = {
+            data?: { contents?: Item[] };
+            stampDom?: Record<string, { events?: boolean }>;
+            getStampContainer_?(key: string): Element;
+            stampDomArraySplices_(path: string, key: string, changes: Changes): unknown;
+          };
+          const hooked = new WeakSet<Shelf>();
+          const track = 'ytmusic-responsive-list-item-renderer';
+          const marker = 'ytmusic-continuation-item-renderer';
+          
+          export function paceContinuations(list: Element): void {
+            const view = list.ownerDocument.defaultView;
+            const scheduler = (view as (Window & { scheduler?: { yield(): Promise<void> } }) | null)?.scheduler;
+            if (!view || typeof scheduler?.yield !== 'function') return;
+            const yieldToBrowser = scheduler.yield.bind(scheduler);
+            const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
+            const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
+            if (!controller || hooked.has(controller) ||
+                typeof controller.getStampContainer_ !== 'function') return;
+            const original = controller.stampDomArraySplices_;
+            if (typeof original !== 'function' || original.length !== 3) return;
+            let finish: (() => void) | undefined;
+          
+            function stamp(this: Shelf, path: string, key: string, changes: Changes) {
+              const args = arguments;
+              const native = () => Reflect.apply(original, this, args);
+              if (this !== controller || path !== 'data.contents' || key !== 'contents') return native();
+              // Another native edit (sort, reorder or remove) needs a complete list.
+              finish?.();
+              if (args.length !== 3) return native();
+              const batch = changes?.indexSplices;
+              const change = batch?.[0];
+              const config = this.stampDom?.[path];
+              if (!change || batch?.length !== 1 || !Array.isArray(change.removed) ||
+                  change.removed.length !== 1 || !change.removed[0]?.continuationItemRenderer ||
+                  !Number.isInteger(change.index) || change.index < 1 ||
+                  !Number.isInteger(change.addedCount) || change.addedCount < 24 || change.addedCount > 128 ||
+                  !Array.isArray(change.object) || this.data?.contents !== change.object ||
+                  config?.events !== true || !Object.getOwnPropertyDescriptor(config, 'events')?.writable ||
+                  !list.isConnected || list.ownerDocument.hidden ||
+                  list.childElementCount !== change.index + 1 ||
+                  list.lastElementChild?.localName !== marker || list.firstElementChild?.localName !== track ||
+                  this.getStampContainer_?.(key) !== list) return native();
+          
+              const end = change.index + change.addedCount;
+              if (end !== change.object.length) return native();
+              const snapshot = change.object.slice();
+              for (let i = change.index; i < end; i++) {
+                if (!snapshot[i]?.musicResponsiveListItemRenderer &&
+                    !(i === end - 1 && snapshot[i]?.continuationItemRenderer)) return native();
+              }
+          
+              let index = change.index;
+              let active = true;
+              const cancel = () => {
+                finish = undefined;
+                active = false;
+                list.ownerDocument.removeEventListener('visibilitychange', drain);
+              };
+              const append = (flush: boolean) => {
+                const count = flush ? end - index : 1;
+                const part = { ...change, object: snapshot, index, addedCount: count,
+                  removed: index === change.index ? change.removed : [] };
+                index += count;
+                if (index === end) cancel();
+                const events = config.events;
+                try {
+                  config.events = index === end;
+                  original.call(this, path, key, { ...changes, indexSplices: [part] });
+                } catch (error) {
+                  cancel();
+                  throw error;
+                } finally {
+                  config.events = events;
+                }
+              };
+              const drain = () => {
+                if (!active) return;
+                if (this.data?.contents !== change.object) cancel();
+                else append(true);
+              };
+              const next = () => {
+                if (!active) return;
+                if (this.data?.contents !== change.object) return cancel();
+                if (!list.isConnected || list.ownerDocument.hidden) return drain();
+                append(false);
+                if (active) void yieldToBrowser().then(next, drain);
+              };
+              finish = drain;
+              list.ownerDocument.addEventListener('visibilitychange', drain);
+              next();
+            }
+          
+            if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
+              value: stamp, writable: true, configurable: true,
+            })) hooked.add(controller);
+          }
+          
+          '@ | Set-Content src/providers/track-pagination.ts
+          @'
+          import { expect, test } from '@playwright/test';
+          import { Window } from 'happy-dom';
+          
+          import { paceContinuations } from '../track-pagination';
+          
+          function fixture() {
+            const view = new Window();
+            const doc = view.document as unknown as Document;
+            doc.body.innerHTML = '<ytmusic-playlist-shelf-renderer><div><div id="contents"><ytmusic-responsive-list-item-renderer></ytmusic-responsive-list-item-renderer><ytmusic-continuation-item-renderer></ytmusic-continuation-item-renderer></div></div></ytmusic-playlist-shelf-renderer>';
+            Object.defineProperty(doc, 'hidden', { value: false });
+            Object.defineProperty(view, 'scheduler', { value: {
+              yield: () => new Promise<void>(resolve => view.setTimeout(resolve, 0)),
+            } });
+            const list = doc.querySelector('#contents')!;
+            const host = doc.body.firstElementChild!;
+            const song = (i: number) => ({ musicResponsiveListItemRenderer: { i } });
+            const marker = { continuationItemRenderer: {} };
+            const tracks = Array.from({ length: 60 }, (_, i) => song(i));
+            const contents = [...tracks, marker];
+            const change = { object: contents, index: 1, removed: [marker], addedCount: 60 };
+            const config = { events: true };
+            const calls: { index: number; count: number; removed: number; events: boolean }[] = [];
+            const c = {
+              data: { contents },
+              getStampContainer_: () => list,
+              stampDom: { 'data.contents': config },
+              stampDomArraySplices_(_path: string, _key: string, changes: { indexSplices: (typeof change)[] }) {
+                for (const part of changes.indexSplices) {
+                  calls.push({ index: part.index, count: part.addedCount, removed: part.removed.length, events: config.events });
+                }
+              },
+            };
+            Object.assign(host, { polymerController: c });
+            paceContinuations(list);
+            paceContinuations(list);
+            const load = (delta = change) => c.stampDomArraySplices_('data.contents', 'contents', { indexSplices: [delta] });
+            return { view, list, config, c, change, calls, load };
+          }
+          
+          test('continuations keep order, remove the old marker once and emit only at completion', async () => {
+            const { view, config, calls, load } = fixture();
+            try {
+              load();
+              expect(calls).toHaveLength(1);
+              expect(config.events).toBe(true);
+              await view.happyDOM.waitUntilComplete();
+              expect(calls.flatMap(c => Array.from({ length: c.count }, (_, i) => c.index + i))).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+              expect(calls.filter(c => c.removed)).toEqual([calls[0]]);
+              expect(calls.filter(c => c.events)).toEqual([calls.at(-1)]);
+              expect(config.events).toBe(true);
+            } finally { await view.happyDOM.close(); }
+          });
+          
+          test('a replaced dataset cancels pending appends before touching the new list', async () => {
+            const { view, c, calls, load } = fixture();
+            try {
+              load();
+              c.data.contents = [];
+              await view.happyDOM.waitUntilComplete();
+              expect(calls).toHaveLength(1);
+              expect(calls[0].count).toBe(1);
+            } finally { await view.happyDOM.close(); }
+          });
+          
+          test('a native edit drains outstanding work before applying the edit', async () => {
+            const { view, calls, change, load } = fixture();
+            try {
+              load();
+              load({ ...change, index: 2, removed: [], addedCount: 0 });
+              await view.happyDOM.waitUntilComplete();
+              expect(calls.map(c => c.count)).toEqual([1, 59, 0]);
+            } finally { await view.happyDOM.close(); }
+          });
+          
+          test('mixed shelves and ordinary changes keep the native synchronous path', async () => {
+            const { view, calls, change, load } = fixture();
+            try {
+              load({ ...change, removed: [] });
+              change.object[8] = { continuationItemRenderer: {} };
+              load();
+              expect(calls.map(c => c.count)).toEqual([60, 60]);
+            } finally { await view.happyDOM.close(); }
+          });
+          
+          '@ | Set-Content src/providers/tests/track-pagination.test.ts
+          @'
+          import { BROWSE_ITEMS } from './relevant-mutations';
+          import { isHistoryPath } from './sidebar-polish';
+          import { paceContinuations } from './track-pagination';
+          import { optimizeTrackRendering } from './track-rendering';
+          
+          const TRACK = 'ytmusic-responsive-list-item-renderer';
+          // One medium shelf replaces up to 64 independent display locks. Larger
+          // batches cost too much to reveal in one frame on slower machines.
+          const MAX_LIST_ROWS = 64;
+          
+          // Count only direct native rows. Never read layout, wrap children, or defer a
+          // pagination sentinel. Keep unusually large shelves on the per-row CSS fallback.
+          export function updateTrackGroup(list: Element, marker: string): void {
+            // One existing row is enough to recognize the native controller for
+            // subsequent batches. No per-track listeners or changes to the site data.
+            const first = list.firstElementChild;
+            if (first?.localName === TRACK) optimizeTrackRendering(first);
+            let rows = 0;
+            if (list.childElementCount <= MAX_LIST_ROWS + 2) {
+              for (const child of list.children) {
+                if (child.localName === TRACK && !child.hasAttribute('hidden')) rows++;
+                else if (!child.matches('template, dom-repeat')) {
+                  rows = 0;
+                  break;
+                }
+              }
+            }
+            if (rows < 2 || rows > MAX_LIST_ROWS) {
+              list.removeAttribute(marker);
+              return;
+            }
+            const estimate = String(rows * 56);
+            if (list.getAttribute(marker) !== estimate) list.setAttribute(marker, estimate);
+          }
+          
+          // The desktop two-column layout inserts a wrapper between the shelf and
+          // #contents. Keep the match shallow so nested menus never become track groups.
+          const SHELF = ':is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer)';
+          export const TRACK_LIST = `${SHELF} > #contents, ${SHELF} > div > #contents`;
+          const CAROUSEL = 'ytmusic-carousel-shelf-renderer';
+          const ITEM = BROWSE_ITEMS + ', ' + CAROUSEL;
+          const MARKER = 'data-ytmd-list-height';
+          
+          // Limit compositor hints to the viewport plus a margin for fast wheel input.
+          // Keep native content-visibility:auto for find, keyboard and accessibility.
+          // Reuse the existing child-list observers for pagination and removal.
+          export function createTrackViewport(doc: Document) {
+            const view = doc.defaultView ?? window;
+            const near = 'data-ytmd-near';
+            const tracked = new WeakSet<Element>();
+            // The actual scroll port can be #content or #layout. rootMargin alone
+            // is clipped by a nested scroll port.
+            const margin = { rootMargin: '540px 0px', scrollMargin: '360px 0px' };
+            const observer = new view.IntersectionObserver(entries => {
+              for (const { target, isIntersecting } of entries) {
+                if (tracked.has(target)) target.toggleAttribute(near, isIntersecting);
+              }
+            }, margin);
+            const register = (el: Element) => {
+              if (el.localName !== TRACK || tracked.has(el)) return;
+              tracked.add(el);
+              observer.observe(el);
+            };
+            const release = (el: Element) => {
+              if (!tracked.delete(el)) return;
+              observer.unobserve(el);
+              el.removeAttribute(near);
+            };
+            const lists = new Set<Element>();
+            const stop = (list: Element) => {
+              lists.delete(list);
+              for (const row of list.children) release(row);
+            };
+            return {
+              sync(list: Element) {
+                if (list.childElementCount <= MAX_LIST_ROWS) {
+                  if (lists.has(list)) stop(list);
+                  return;
+                }
+                if (lists.has(list)) return;
+                for (const row of list.children) register(row);
+                lists.add(list);
+                paceContinuations(list);
+              },
+              changed(list: Element, record: MutationRecord) {
+                if (!lists.has(list)) return;
+                for (const node of record.removedNodes) {
+                  if (node instanceof view.Element && (!node.parentElement || !lists.has(node.parentElement))) release(node);
+                }
+                for (const node of record.addedNodes) {
+                  if (node instanceof view.Element && node.parentElement === list) register(node);
+                }
+              },
+              prune() {
+                for (const list of lists) if (!list.isConnected) stop(list);
+              },
+              clear() {
+                for (const list of lists) stop(list);
+                observer.disconnect();
+              },
+            };
+          }
+          
+          // Register before DOMContentLoaded. A direct playlist URL can already have
+          // 100 populated rows by the time translations and plugins have loaded.
+          export function prepareTrackRendering(doc: Document = document): void {
+            void doc.defaultView?.customElements.whenDefined(TRACK).then(() => {
+              const row = doc.querySelector(TRACK) ?? doc.createElement(TRACK);
+              optimizeTrackRendering(row);
+            }).catch(() => {
+              // Older versions only initialize Polymer when attached to a shelf.
+            });
+          }
+          
+          /** History has its own date/list controller. Elsewhere only watch the
+           * active content, never the entire document or individual song attributes. */
+          export function setupBrowsePerformance(doc: Document = document): () => void {
+            const view = doc.defaultView ?? window;
+            let root: Element | null = null;
+            let frame: number | undefined;
+            const lists = new Set<Element>();
+            const viewport = createTrackViewport(doc);
+            const flush = () => {
+              frame = undefined;
+              for (const list of lists) {
+                if (root?.contains(list) && list.matches(TRACK_LIST)) {
+                  updateTrackGroup(list, MARKER);
+                  viewport.sync(list);
+                }
+              }
+              lists.clear();
+            };
+            const schedule = () => {
+              if (frame === undefined && lists.size) frame = view.requestAnimationFrame(flush);
+            };
+            const register = (element: Element) => lists.add(element);
+            const collect = (element: Element) => {
+              if (element.matches(ITEM)) return;
+              if (element.matches(TRACK_LIST)) register(element);
+              else if (element.childElementCount) element.querySelectorAll(TRACK_LIST).forEach(register);
+            };
+            const observer = new view.MutationObserver(records => {
+              viewport.prune();
+              for (const record of records) {
+                const target = record.target as Element;
+                if (target.id === 'contents' && target.matches(TRACK_LIST)) {
+                  viewport.changed(target, record);
+                  lists.add(target);
+                  continue;
+                }
+                if (!record.addedNodes.length || target.closest(ITEM)) continue;
+                for (const node of record.addedNodes) if (node instanceof view.Element) collect(node);
+              }
+              schedule();
+            });
+            const detach = () => {
+              observer.disconnect();
+              viewport.clear();
+              if (frame !== undefined) view.cancelAnimationFrame(frame);
+              frame = undefined;
+              lists.clear();
+              root = null;
+            };
+            const attach = () => {
+              if (isHistoryPath(view.location.pathname)) {
+                detach();
+                return;
+              }
+              const next = doc.getElementById('page-manager') ??
+                doc.querySelector('#search-page:not([hidden]), #browse-page:not([hidden]), ytmusic-browse-response:not([hidden])');
+              // A persistent page manager already reports additions through its observer.
+              if (root && next === root) return;
+              detach();
+              root = next;
+              if (!root) return;
+              collect(root);
+              observer.observe(root, { subtree: true, childList: true });
+              schedule();
+            };
+            view.addEventListener('yt-navigate-finish', attach);
+            view.addEventListener('popstate', attach);
+            attach();
+            return () => {
+              view.removeEventListener('yt-navigate-finish', attach);
+              view.removeEventListener('popstate', attach);
+              detach();
+            };
+          }
+          
+          '@ | Set-Content src/providers/browse-performance.ts
+          pnpm exec playwright test src/providers/tests/track-pagination.test.ts
           pnpm build
           pnpm exec electron-builder --win --dir --publish never
           @'
@@ -91,39 +475,7 @@ jobs:
                const c=items[0]?.closest('ytmusic-playlist-shelf-renderer')?.polymerController;
                return {n:items.length,overlays:items.filter(i=>i.hasAttribute('has-thumbnail-overlay')).length,wrongOrder:items.filter((el,i)=>el.polymerController?.data!==c?.data?.contents[i]?.musicResponsiveListItemRenderer).length,realCovers:items.filter(el=>el.querySelector('img')?.naturalWidth>1).length};
              },row);
-             await p.evaluate(row=>{
-               const root=document.querySelector(row).parentElement;
-               window.measureStamp=[];
-               const c=root.closest('ytmusic-playlist-shelf-renderer').polymerController;
-               const orig=c.stampDomArraySplices_;
-               window.signature=[orig.length,root.lastElementChild.localName,c.getStampContainer_('contents')===root,!!Object.getOwnPropertyDescriptor(c.stampDom['data.contents'],'events')?.writable];
-               c.stampDomArraySplices_=function(a,b,rec){
-                 const change=rec?.indexSplices?.[0];
-                 if(a!=='data.contents'||b!=='contents'||!change||change.addedCount<50)return orig.apply(this,arguments);
-                 const end=change.index+change.addedCount,config=this.stampDom[a],start=performance.now();
-                 const batch=1;
-                 let index=change.index;
-                 const step=()=>{
-                   if(this.data?.contents!==change.object)return;
-                   const count=Math.min(end-index,batch),event=config.events;
-                   const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
-                   try{config.events=index+count===end?event:false;orig.call(this,a,b,{indexSplices:[splice]})}finally{config.events=event}
-                   index+=count;
-                   if(index<end){
-                    if(change.index===100)requestAnimationFrame(step);
-                    else if(change.index===200)scheduler.yield().then(step);
-                    else if(change.index===300)setTimeout(step,0);
-                    else requestAnimationFrame(()=>scheduler.yield().then(step));
-                  }
-                   else window.measureStamp.push([batch,Math.round(performance.now()-start),root.children.length]);
-                 };
-                 step();
-               };
-             },row);
-             await sleep(350);   console.log('STAMP',await p.evaluate(()=>window.signature));
-             const cdp=await ctx.newCDPSession(p);
-             await cdp.send('Performance.enable');
-             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.filter(m=>['LayoutDuration','RecalcStyleDuration','ScriptDuration','TaskDuration'].includes(m.name)).map(m=>[m.name,m.value]));
+             console.log('STAMP',await p.evaluate(row=>Object.hasOwn(document.querySelector(row).closest("ytmusic-playlist-shelf-renderer").polymerController,"stampDomArraySplices_"),row));
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
                window.stalls=[];
@@ -132,7 +484,7 @@ jobs:
                }).observe({type:'long-animation-frame'});
              });
              const measure=async(label,dir,count,step)=>{
-              const initial=await state(), costs=await metrics();
+              const initial=await state();
               await p.evaluate(()=>{
                 const l=window.liveTarget, gaps=[],start=l.scrollTop;
                 let prev=0,id;
@@ -147,8 +499,6 @@ jobs:
               await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
               const m=await p.evaluate(()=>window.stopLive());
               const v=await state();
-              const end=await metrics();
-              console.log('STAMP',label,Object.keys(end).map(k=>Math.round((end[k]-costs[k])*1000/m.n)),await p.locator('[data-ytmd-near]').count());
               console.log('REAL',JSON.stringify({label,from:initial.rows,to:v.rows,loaded:v.images,...m}));
               if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
               return m;
@@ -159,7 +509,7 @@ jobs:
              for(let i=0;i<4;i++){
               const before=await state();
               await measure('pagination'+i,1,65,152);
-              const gaps=await p.evaluate(()=>new Promise(resolve=>{let prev=0,start=performance.now(),g=[];requestAnimationFrame(function tick(t){if(prev)g.push(t-prev);prev=t;if(t-start<5200)requestAnimationFrame(tick);else resolve([g.length,Math.round(Math.max(...g)),g.filter(n=>n>20).length])})})); console.log('STAMP',gaps);
+              await sleep(3400);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -167,12 +517,10 @@ jobs:
              if(large.rows<200) throw Error('short list');
              console.log('LARGE',JSON.stringify(large));
              console.log('STALLS_WHILE_LOADING',JSON.stringify(await p.evaluate(()=>window.stalls.sort((a,b)=>b-a).slice(0,8))));
-             console.log('STAMP',JSON.stringify(await p.evaluate(()=>window.measureStamp)));
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<1;k++){
-              if(k===1)await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-range]):not(:focus-within){content-visibility:auto!important}'});
+             for(let k=0;k<2;k++){
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);

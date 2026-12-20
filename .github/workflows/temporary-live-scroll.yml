@@ -1,4 +1,4 @@
-name: Localiser les invalidations de style par comparaison de quatre portées CSS
+name: Mesurer la portée des trois règles ancêtres pendant la pagination réelle
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -179,6 +179,7 @@ jobs:
            for(let i=0;i<60&&!ctx.pages().some(p=>p.url().startsWith(base));i++)await sleep(500);
            const p=ctx.pages().find(p=>p.url().startsWith(base))||ctx.pages()[0];
            await p.bringToFront();
+           p.on('console',e=>{if(e.text().startsWith('RULE ')) console.log(e.text().slice(0,600))});
            const state=()=>p.evaluate(async ()=>{
            const bar=document.querySelector('#nav-bar-background');
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
@@ -245,27 +246,17 @@ jobs:
              await measure('back',-1,36,144);
              await sleep(600);
              await p.evaluate(()=>{
-                const found=[];
-                const scan=sheet=>{let rules;try{rules=[...sheet.cssRules]}catch{return}
-                  for(const rule of rules){
-                    const sel=rule.selectorText||'';
-                    if(sel.includes(':has('))found.push(rule);
-                    if(rule.cssRules)scan(rule);
-                  }};
-                [...document.styleSheets,...document.adoptedStyleSheets].forEach(scan);
-                window.found=found;
+               const scan=sheet=>{let rules;try{rules=[...sheet.cssRules]}catch{return}
+                 for(const rule of rules){
+                   const sel=rule.selectorText||'';
+                   if(sel.includes(':has(')&&(/ytmusic-(app|section-list-renderer):has/.test(sel)||sel.startsWith(':has('))){
+                     console.log('RULE',sel);
+                     sheet.deleteRule([...sheet.cssRules].indexOf(rule));
+                   }else if(rule.cssRules)scan(rule);
+                 }};
+               [...document.styleSheets,...document.adoptedStyleSheets].forEach(scan);
              });
-             console.log("CSS",JSON.stringify(await p.evaluate(()=>window.found.map(r=>r.selectorText.slice(0,125)).slice(0,50))));
              for(let i=0;i<4;i++){
-              await p.evaluate(i=>{
-               for(const rule of window.found){
-                if((i===0&&rule.selectorText.includes('ytmusic-app:has'))||(i===1&&rule.selectorText.includes('ytmusic-section-list-renderer:has'))||i===2){
-                 const sheet=rule.parentRule||rule.parentStyleSheet;
-                 if(sheet)sheet.deleteRule([...sheet.cssRules].indexOf(rule));
-                }
-               }
-               if(i===3)document.querySelector('ytmusic-playlist-shelf-renderer #contents').style.cssText='isolation:isolate;contain:paint style layout';
-              },i);
               const before=await state();
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
@@ -283,7 +274,7 @@ jobs:
                   return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
                 };
               },row);
-              await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
+              await measure('pagination'+i,1,65,152);
               await p.waitForFunction(({row,initial})=>{
                 const list=document.querySelector(row).parentElement;
                 return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');

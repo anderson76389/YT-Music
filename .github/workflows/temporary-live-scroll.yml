@@ -26,7 +26,7 @@ jobs:
           async function run(glass){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
-           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'anti-pause':{enabled:false},'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
            for(const n of ['YT Music Portable','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
@@ -75,33 +75,29 @@ jobs:
              const row='ytmusic-responsive-list-item-renderer';
              const cdp=await ctx.newCDPSession(p);
              await cdp.send('Performance.enable');
-             const checkHas=async(remove)=>p.evaluate(remove=>{
-                const selectors=[];
-                for(const sheet of [...document.styleSheets,...document.adoptedStyleSheets]){
-                 let rules;
-                 try{rules=Array.from(sheet.cssRules)}catch{continue}
-                 for(const rule of rules){
-                  if(!rule.selectorText?.includes(':has('))continue;
-                  if(rule.selectorText.includes('ytmusic-app:has(ytmusic-player')){
-                    if(remove)rule.selectorText='ytmusic-app[data-ytmd-expanded-video] ~ nav[data-ytmd-main-panel]';
-                    selectors.push(rule.selectorText);
-                  }
-                 }
-                }
-                return selectors;
-             },remove);
-             console.log('HAS',await checkHas(false));
-             console.log('PADDING',await p.evaluate(row=>{
-               const fn=document.querySelector(row).polymerController?.computeShouldAddPaddingToMenu;
-               try{return [typeof fn,fn?.length,fn?.toString()?.slice(0,600)]}catch(e){return [typeof fn,fn?.length,e.name]}
+             console.log('MENU',await p.evaluate(row=>{
+               const r=document.querySelector(row);
+               const c=r.polymerController||r;
+               const name='computeShouldAddPaddingToMenu';
+               const method=c[name];
+               let proto=Object.getPrototypeOf(c),depth=0;
+               while(proto&&!Object.hasOwn(proto,name)){proto=Object.getPrototypeOf(proto);depth++}
+               if(!proto)return ['no prototype'];
+               window.calls=0;window.skipped=0;
+               proto[name]=function(data){
+                  window.calls++;
+                  if(data&& (data.badges==null||data.badges.length===0)){window.skipped++;return false}
+                  return method.apply(this,arguments);
+               };
+               return [depth,method.length,typeof c.getMenu,Object.getOwnPropertyNames(Object.getPrototypeOf(c)).filter(k=>/overlay|visible|view|thumb|intersect/i.test(k))];
              },row));
              for(let i=0;i<4;i++){
               const n=(await state()).rows;
-              if(i===1)console.log('ACTIVE',await p.evaluate(()=>window.mainConfig.plugins.isEnabled('anti-pause')));
+
               const start=Date.now();
               await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(count=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').length>count,n,{timeout:10000}).catch(()=>{});
-              console.log('LOADING',n,Date.now()-start);
+              console.log('LOADING',n,Date.now()-start,await p.evaluate(()=>[window.calls,window.skipped]));
               await sleep(900);
               if((await state()).rows===n)break;
              }

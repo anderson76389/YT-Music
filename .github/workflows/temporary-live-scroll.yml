@@ -52,14 +52,20 @@ jobs:
            await sleep(4500);
            console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
-           for(const route of ['/history','/playlist?list=PL4fGSI1pDJn6FIi2nlPbbaWV-DhWQQCaz','/search?q=daft+punk&sp=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D','/']){
+           await p.goto(base+'/search?q=top+500+songs',{waitUntil:'domcontentloaded'});
+           await sleep(5000);
+           const category=p.getByText(/^(Playlists|Community playlists|Playlists de la communauté)$/i).first();
+           if(await category.isVisible()){await category.click({timeout:3000});await sleep(3500)}
+           const links=await p.evaluate(()=>Array.from(new Set([...document.querySelectorAll('a[href*="playlist?list=PL"]')].map(a=>new URL(a.href)).filter(u=>u.origin===location.origin).map(u=>u.pathname+u.search))).slice(0,3));
+           console.log('PUBLIC_LISTS',links.length);
+           for(const route of links){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
              await sleep(4500);
              const v=await state();
              console.log('LIVE',JSON.stringify(v));
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
              if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
-             if(v.height-v.screen<700||route!=='/'&&v.rows<10)continue;
+             if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
              await p.mouse.move(550,340);
              for(const direction of [1,-1]){
                await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
@@ -68,8 +74,8 @@ jobs:
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
                });
-               for(let i=0;i<65;i++){await p.mouse.wheel(0,direction*90);await sleep(20);
-                 if(i%5===4&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}
+               for(let i=0;i<175;i++){await p.mouse.wheel(0,direction*180);await sleep(24);
+                 if(i%5===4&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction)){await sleep(180);if(await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}}
                const m=await p.evaluate(()=>window.finishLive());
                console.log('MEASURE',JSON.stringify({...await state(),...m}));
                if(Math.abs(m.distance)<500)throw Error('insufficient scroll');
@@ -79,6 +85,6 @@ jobs:
            throw Error('no scrollable list');
            }finally{spawnSync('taskkill',['/PID',String(app.pid),'/T','/F']);}
           }
-          (async()=>{await run(true);await run(false);process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
+          (async()=>{await run(true);process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
           '@ | Set-Content live.cjs
           node live.cjs

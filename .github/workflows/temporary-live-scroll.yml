@@ -1,4 +1,4 @@
-name: Mesurer la cadence adaptative dans la première playlist du service
+name: Confirmer le rendu sur la seconde playlist avec navigation et commandes
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -40,7 +40,7 @@ jobs:
           async function run(glass,attempt){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
-           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           const config={url:base+'/history','window-size':{width:1440,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
            for(const n of ['YT Music','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
@@ -72,7 +72,7 @@ jobs:
            if(await category.isVisible()){await category.click({timeout:3000});await sleep(3500)}
            const links=await p.evaluate(()=>Array.from(new Set([...document.querySelectorAll('a[href*="playlist?list=PL"]')].map(a=>new URL(a.href)).filter(u=>u.origin===location.origin).map(u=>u.pathname+u.search))).slice(0,3));
            console.log('PUBLIC_LISTS',links.length);
-           for(const route of links){
+           for(const route of [...links.slice(1),links[0]].filter(Boolean)){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
              await sleep(4500);
              const v=await state();

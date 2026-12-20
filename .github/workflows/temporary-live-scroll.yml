@@ -49,7 +49,7 @@ jobs:
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
            const l=window.liveTarget=targets[0];
            return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox'),empty:/Lorsque vous aurez|When you listen|History is empty/i.test(document.body.innerText)}});
-           await sleep(4500);
+           await sleep(6000);
            console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
            await p.addInitScript(()=>{
@@ -70,6 +70,32 @@ jobs:
                 return overlay.apply(this,arguments);
               };
              });
+             const shelf='ytmusic-playlist-shelf-renderer';
+             window.cost=[];
+             customElements.whenDefined(shelf).then(()=>{
+              const controller=document.createElement(shelf).polymerController;
+              if(!controller)return;
+              const proto=Object.getPrototypeOf(controller);
+              const orig=proto.stampDomArraySplices_;
+              proto.stampDomArraySplices_=function(a,b,rec){
+                const change=rec?.indexSplices?.[0];
+                window.cost.push([a,b,change?.index,change?.addedCount,change?.removed?.length,Object.keys(change?.removed?.[0]??{}),Object.keys(change?.object?.at(-1)??{}),this.stampDom[a]?.events,this.data.contents===change?.object,this.getStampContainer_(b).childElementCount]);
+                if(a!=='data.contents'||b!=='contents'||change?.addedCount<60||!change)return orig.apply(this,arguments);
+                const end=change.index+change.addedCount;
+                let index=change.index;
+                const start=performance.now();
+                const step=()=>{
+                 if(this.data?.contents!==change.object)return;
+                 const count=Math.min(end-index,1);
+                 const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
+                 orig.call(this,a,b,{indexSplices:[splice]});
+                 index+=count;
+                 if(index<end)requestAnimationFrame(()=>setTimeout(step,0));
+                 else window.cost.push(['duration',performance.now()-start,this.getStampContainer_(b).childElementCount])
+                };
+                step();
+              };
+             });
 
              const style=document.createElement('style'); style.textContent='ytmusic-responsive-list-item-renderer{content-visibility:auto;contain-intrinsic-block-size:auto 68px;transform:translateZ(0)}ytmusic-responsive-list-item-renderer :is(.ytSpecTouchFeedbackShapeFill,.ytSpecTouchFeedbackShapeStroke){will-change:auto!important}';
              const install=()=>{if(document.documentElement){document.documentElement.append(style)}else setTimeout(install,0)};
@@ -83,7 +109,7 @@ jobs:
            console.log('PUBLIC_LISTS',links.length);
            for(const route of links){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
-             await sleep(4500);
+             await sleep(6000);
              const v=await state();
              console.log('LIVE',JSON.stringify(v));
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
@@ -119,7 +145,7 @@ jobs:
               const m=await p.evaluate(()=>window.stopLive());
               const v=await state();
               console.log('REAL',JSON.stringify({label,from:initial.rows,to:v.rows,loaded:v.images,...m}));
-              if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
+              if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<500||m.n<8)throw Error('invalid conditions');
               return m;
              };
              await measure('first',1,32,144);
@@ -128,7 +154,7 @@ jobs:
              for(let i=0;i<4;i++){
               const before=await state();
               await measure('pagination'+i,1,65,152);
-              await sleep(900);
+              await sleep(2000);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }

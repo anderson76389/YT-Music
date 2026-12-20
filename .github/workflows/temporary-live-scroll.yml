@@ -78,20 +78,18 @@ jobs:
                }
                let stats={};for(const e of r.querySelectorAll('*')){
                  const st=getComputedStyle(e);
-                 const k=st.appRegion+' '+st.position+' '+st.willChange+' '+st.transform+' '+st.animationName;
+                 if(st.willChange!=='auto') stats[e.localName+'.'+e.id+'.'+e.className]=st.willChange; const k=st.appRegion+' '+st.position+' '+st.willChange+' '+st.transform+' '+st.animationName;
                  stats[k]=(stats[k]||0)+1;
                }
                return {ancestors,stats,attrs:r.getAttributeNames()};
              },row)));
              const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
              for(const [name,css] of Object.entries({
-              baseline:'',
-              auto:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important}',
-              isolate:row+'{contain:strict!important;height:68px!important}',
-              drag:row+' *{app-region:none!important;-webkit-app-region:none!important}',
-              pointer:row+' *{pointer-events:none!important;transition:none!important;animation:none!important}',
-              layer:row+'{transform:translateZ(0)!important}',
-              window:row+'[data-far]{content-visibility:hidden!important;contain-intrinsic-block-size:auto 68px!important}'
+              flatten:row+' *{will-change:auto!important}',
+              autoFlat:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important} '+row+' *{will-change:auto!important}',
+              autoLayer:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;translate:0 0 0.01px}',
+              autoZ:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)}',
+              combine:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)} '+row+' *{will-change:auto!important}'
              })){
               const style=await p.addStyleTag({content:css||'/* original */'});
               if(name==='window')await p.evaluate(row=>{
@@ -110,7 +108,7 @@ jobs:
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
               });
-              for(let i=0;i<20;i++){await p.mouse.wheel(0,160);await sleep(20)}
+              for(let i=0;i<32;i++){await p.mouse.wheel(0,140);await sleep(24)}
               const m=await p.evaluate(()=>window.finishLive());
               const after=await metrics();
               const end=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
@@ -123,14 +121,23 @@ jobs:
               await sleep(200);
               await style.evaluate(el=>el.remove());
              }
-             const link=p.locator('ytmusic-responsive-list-item-renderer a[href*="watch?v="]').first();
-             if(await link.count()){
-              await link.click({timeout:4000});
-              await sleep(12000);
-              console.log('MEDIA',await p.evaluate(()=>[...document.querySelectorAll('video')].map(e=>[e.paused,e.currentTime])));
-              await p.goto(base+'/history',{waitUntil:'domcontentloaded'});
-              await sleep(5000);
-              console.log('HISTORY',JSON.stringify(await state()));
+             for(const css of [
+              row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)} '+row+' *{will-change:auto!important}'
+             ]){
+               await p.addStyleTag({content:css});
+               await sleep(600);
+               for(const direction of [1,-1,1,-1]){
+                 await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
+                   let prev=0,id;
+                   function tick(t){if(prev)g.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
+                   id=requestAnimationFrame(tick);
+                   window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
+                 });
+                 for(let i=0;i<120;i++){await p.mouse.wheel(0,direction*160);await sleep(24);
+                   if(i%10===9&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction)){await sleep(120);if(await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}}
+                 const m=await p.evaluate(()=>window.finishLive());
+                 console.log('LONG',JSON.stringify({...await state(),...m}));
+               }
              }
              return;
            }

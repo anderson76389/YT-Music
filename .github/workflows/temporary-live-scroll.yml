@@ -26,7 +26,7 @@ jobs:
           async function run(glass){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
-           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'anti-pause':{enabled:false},'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
            for(const n of ['YT Music Portable','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
@@ -80,72 +80,32 @@ jobs:
                const c=r.polymerController||r;
                const name='computeShouldAddPaddingToMenu';
                const method=c[name];
+               window.shape={};
+               window.overlay=[c.computeHasThumbnailOverlay,c.onPrescanVisible].map(f=>{try{return f?.toString()?.slice(0,400)}catch{return null}});
+
                let proto=Object.getPrototypeOf(c),depth=0;
                while(proto&&!Object.hasOwn(proto,name)){proto=Object.getPrototypeOf(proto);depth++}
                if(!proto)return ['no prototype'];
                window.calls=0;window.skipped=0;
                proto[name]=function(data){
                   window.calls++;
+                  const key=Array.isArray(data?.flexColumns)+' '+(data?.badges?.length||0);
+                  window.shape[key]=(window.shape[key]||0)+1;
                   if(data&& (data.badges==null||data.badges.length===0)){window.skipped++;return false}
                   return method.apply(this,arguments);
                };
                return [depth,method.length,typeof c.getMenu,Object.getOwnPropertyNames(Object.getPrototypeOf(c)).filter(k=>/overlay|visible|view|thumb|intersect/i.test(k))];
              },row));
-             for(let i=0;i<4;i++){
+             for(let i=0;i<2;i++){
               const n=(await state()).rows;
 
+              if(i===1)console.log('OVERLAY',await p.evaluate(()=>[window.shape,window.overlay]));
               const start=Date.now();
               await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(count=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').length>count,n,{timeout:10000}).catch(()=>{});
               console.log('LOADING',n,Date.now()-start,await p.evaluate(()=>[window.calls,window.skipped]));
               await sleep(900);
               if((await state()).rows===n)break;
-             }
-             console.log('LOADED',JSON.stringify(await state()));
-             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-             for(const [name,style] of [
-              ['start',''],
-              ['noHover',''],
-              ['noEffects',''],
-              ['isolate','']
-             ]){
-              const element=await p.addStyleTag({content:style||'/* normal */'});
-              await p.evaluate(name=>{window.liveTarget.scrollTop=1000+['start','noHover','noEffects','isolate'].indexOf(name)*7200;if(name.startsWith('again'))window.liveTarget.scrollTop=1000;},name);
-              await sleep(600);
-              await p.evaluate(()=>{
-                 const counts=window.counts={};
-                 const mo=window.changes=new MutationObserver(records=>{for(const r of records){
-                    const key=r.target.localName+'.'+r.target.id+':'+(r.attributeName||r.type);
-                    counts[key]=(counts[key]||0)+1;
-                 }});
-                 mo.observe(document.body,{attributes:true,childList:true,subtree:true});
-              });
-              let frames=[];
-              await p.evaluate(()=>{window.delays=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>{
-                 if(e.duration>50)window.delays.push([Math.round(e.duration),Math.round(e.renderStart-e.startTime),e.scripts.sort((a,b)=>b.duration-a.duration).slice(0,4).map(s=>[s.sourceFunctionName,s.sourceCharPosition,s.invoker,s.duration,s.forcedStyleAndLayoutDuration])])
-              })).observe({type:'long-animation-frame'});});
-              const collect=({value})=>frames.push(...value);
-              cdp.on('Tracing.dataCollected',collect);
-              await cdp.send('Tracing.start',{categories:'devtools.timeline,blink.user_timing',transferMode:'ReportEvents'});
-              const before=await metrics();
-              await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
-                 let prev=0,id;
-                 function tick(t){if(prev)g.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
-                 id=requestAnimationFrame(tick);
-                 window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
-              });
-              for(let i=0;i<36;i++){await p.mouse.wheel(0,152);await sleep(24);}
-              const m=await p.evaluate(()=>window.finishLive());
-              console.log('CHANGES',name,JSON.stringify(await p.evaluate(()=>{window.changes.disconnect();return Object.entries(window.counts).sort((a,b)=>b[1]-a[1]).slice(0,20)})));
-              const after=await metrics();
-              const end=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
-              await cdp.send('Tracing.end');await end;cdp.off('Tracing.dataCollected',collect);
-              let times={};for(let e of frames)if(e.dur) times[e.name]=(times[e.name]||0)+e.dur;
-              const top=Object.entries(times).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>[k,Math.round(v/1000)]);
-              const delta=Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(after[k]-before[k]).toFixed(3)]));
-              console.log('PROFILE',JSON.stringify({name,...m,...delta,top:top.slice(0,4)}));
-              console.log('DELAYS',name,JSON.stringify(await p.evaluate(()=>window.delays.sort((a,b)=>b[0]-a[0]).slice(0,1))));
-              await element.evaluate(el=>el.remove());
              }
              return;
            }

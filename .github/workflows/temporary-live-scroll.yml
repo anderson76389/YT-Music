@@ -85,16 +85,24 @@ jobs:
              console.log('LOADED',JSON.stringify(await state()));
              const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
              for(const [name,style] of [
-              ['allVisibleLayer',row+'{content-visibility:visible!important}'],
-              ['allVisibleLayer2',row+'{content-visibility:visible!important}'],
-              ['allVisible',row+'{content-visibility:visible!important;transform:none!important}'],
-              ['current',''],
-              ['noMotion',row+' *{will-change:auto!important;transition:none!important;animation:none!important}'],
-              ['layerAgain',row+'{content-visibility:visible!important}']
+              ['start',''],
+              ['noHover',row+'{pointer-events:none!important}'],
+              ['noEffects',row+' *{will-change:auto!important;transition:none!important;animation:none!important}'],
+              ['isolate',row+'{contain:strict!important;height:68px!important}'],
+              ['again',''],
+              ['againWarm','']
              ]){
               const element=await p.addStyleTag({content:style||'/* normal */'});
-              await p.evaluate(()=>{window.liveTarget.scrollTop=1500});
+              await p.evaluate(name=>{window.liveTarget.scrollTop=1000+['start','noHover','noEffects','isolate'].indexOf(name)*7200;if(name.startsWith('again'))window.liveTarget.scrollTop=1000;},name);
               await sleep(600);
+              await p.evaluate(()=>{
+                 const counts=window.counts={};
+                 const mo=window.changes=new MutationObserver(records=>{for(const r of records){
+                    const key=r.target.localName+'.'+r.target.id+':'+(r.attributeName||r.type);
+                    counts[key]=(counts[key]||0)+1;
+                 }});
+                 mo.observe(document.body,{attributes:true,childList:true,subtree:true});
+              });
               let frames=[];
               await p.evaluate(()=>{window.delays=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>{
                  if(e.duration>50)window.delays.push([Math.round(e.duration),Math.round(e.renderStart-e.startTime),e.scripts.sort((a,b)=>b.duration-a.duration).slice(0,4).map(s=>[s.sourceFunctionName,s.sourceCharPosition,s.invoker,s.duration,s.forcedStyleAndLayoutDuration])])
@@ -109,15 +117,16 @@ jobs:
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
               });
-              for(let i=0;i<60;i++){await p.mouse.wheel(0,152);await sleep(24);}
+              for(let i=0;i<36;i++){await p.mouse.wheel(0,152);await sleep(24);}
               const m=await p.evaluate(()=>window.finishLive());
+              console.log('CHANGES',name,JSON.stringify(await p.evaluate(()=>{window.changes.disconnect();return Object.entries(window.counts).sort((a,b)=>b[1]-a[1]).slice(0,20)})));
               const after=await metrics();
               const end=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
               await cdp.send('Tracing.end');await end;cdp.off('Tracing.dataCollected',collect);
               let times={};for(let e of frames)if(e.dur) times[e.name]=(times[e.name]||0)+e.dur;
               const top=Object.entries(times).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>[k,Math.round(v/1000)]);
               const delta=Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(after[k]-before[k]).toFixed(3)]));
-              console.log('PROFILE',JSON.stringify({name,...m,...delta,top}));
+              console.log('PROFILE',JSON.stringify({name,...m,...delta,top:top.slice(0,4)}));
               console.log('DELAYS',name,JSON.stringify(await p.evaluate(()=>window.delays.sort((a,b)=>b[0]-a[0]).slice(0,1))));
               await element.evaluate(el=>el.remove());
              }

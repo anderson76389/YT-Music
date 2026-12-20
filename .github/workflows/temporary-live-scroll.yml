@@ -1,4 +1,4 @@
-name: Comparer les couches des morceaux distants et le coût de pagination
+name: Mesurer le fractionnement coopératif des ajouts natifs sur Windows
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -102,10 +102,22 @@ jobs:
                window.measureStamp=[];
                const c=root.closest('ytmusic-playlist-shelf-renderer').polymerController;
                const orig=c.stampDomArraySplices_;
-               c.stampDomArraySplices_=function(...args){
-                 const t=performance.now(), ret=orig.apply(this,args);
-                 window.measureStamp.push([Math.round(performance.now()-t),this.data.contents.length,root.children.length]);
-                 return ret;
+               c.stampDomArraySplices_=function(a,b,rec){
+                 const change=rec?.indexSplices?.[0];
+                 if(a!=='data.contents'||b!=='contents'||!change||change.addedCount<50)return orig.apply(this,arguments);
+                 const end=change.index+change.addedCount,config=this.stampDom[a],start=performance.now();
+                 const batch=change.index<=100?1:change.index<=200?2:change.index<=300?3:4;
+                 let index=change.index;
+                 const step=()=>{
+                   if(this.data?.contents!==change.object)return;
+                   const count=Math.min(end-index,batch),event=config.events;
+                   const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
+                   try{config.events=index+count===end?event:false;orig.call(this,a,b,{indexSplices:[splice]})}finally{config.events=event}
+                   index+=count;
+                   if(index<end)scheduler.yield().then(step);
+                   else window.measureStamp.push([batch,Math.round(performance.now()-start),root.children.length]);
+                 };
+                 step();
                };
              },row);
              await p.addStyleTag({content:'ytmusic-responsive-list-item-renderer[data-far]:not(:focus-within){content-visibility:hidden!important;transform:none!important} ytmusic-responsive-list-item-renderer {transition:none!important}'});
@@ -143,7 +155,7 @@ jobs:
              for(let i=0;i<4;i++){
               const before=await state();
               await measure('pagination'+i,1,65,152);
-              await sleep(1200);
+              await sleep(4500);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -155,7 +167,7 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<2;k++){
+             for(let k=0;k<1;k++){
               if(k===1)await p.addStyleTag({content:'ytmusic-responsive-list-item-renderer[data-far]:not(:focus-within){content-visibility:auto!important}'});
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);

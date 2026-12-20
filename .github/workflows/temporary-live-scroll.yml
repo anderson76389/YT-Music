@@ -1,0 +1,142 @@
+name: Mesure du rendu sur YouTube Music public
+on:
+  push:
+    branches: [test/ytmusic-live-render]
+    paths: ['.github/workflows/temporary-live-scroll.yml']
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 9
+    steps:
+      - name: Version Windows publiée
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download v3.12.175 --repo anderson76389/YT-Music --pattern YT-Music-Portable-Windows-x64.exe
+      - run: npm install --ignore-scripts --no-audit playwright-core@1.56.1
+      - name: Profils temporaires sans connexion Google
+        shell: pwsh
+        run: |
+          @'
+          const { chromium }=require('playwright-core');
+          const { spawn,spawnSync }=require('node:child_process');
+          const fs=require('node:fs'),path=require('node:path');
+          const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+          async function run(glass){
+           const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
+           const base='https://music.youtube.com';
+           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           for(const n of ['YT Music Portable','profile']){
+             const dir=path.join(root,n);
+             fs.mkdirSync(dir,{recursive:true});
+             fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify(config));
+           }
+           const port=glass?9223:9224;
+           const app=spawn(path.resolve('YT-Music-Portable-Windows-x64.exe'),['--remote-debugging-port='+port,'--remote-debugging-address=127.0.0.1','--user-data-dir='+path.join(root,'profile')],{env:{...process.env,APPDATA:root},stdio:'ignore'});
+           try{
+           let b;
+           for(let i=0;i<100&&!b;i++){
+             try{b=await chromium.connectOverCDP('http://127.0.0.1:'+port,{timeout:2000})}catch{await sleep(500)}
+           }
+           if(!b)throw Error('startup');
+           const ctx=b.contexts()[0];
+           for(let i=0;i<60&&!ctx.pages().some(p=>p.url().startsWith(base));i++)await sleep(500);
+           const p=ctx.pages().find(p=>p.url().startsWith(base))||ctx.pages()[0];
+           await p.bringToFront();
+           const state=()=>p.evaluate(async ()=>{
+           const bar=document.querySelector('#nav-bar-background');
+           const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
+           const l=window.liveTarget=targets[0];
+           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox'),empty:/Lorsque vous aurez|When you listen|History is empty/i.test(document.body.innerText)}});
+           await sleep(4500);
+           console.log('ENTRY',await state(),fs.readdirSync(root));
+           if(!p.url().startsWith(base+'/'))throw Error('unavailable');
+           await p.goto(base+'/search?q=top+500+songs',{waitUntil:'domcontentloaded'});
+           await sleep(5000);
+           const category=p.getByText(/^(Playlists|Community playlists|Playlists de la communauté)$/i).first();
+           if(await category.isVisible()){await category.click({timeout:3000});await sleep(3500)}
+           const links=await p.evaluate(()=>Array.from(new Set([...document.querySelectorAll('a[href*="playlist?list=PL"]')].map(a=>new URL(a.href)).filter(u=>u.origin===location.origin).map(u=>u.pathname+u.search))).slice(0,3));
+           console.log('PUBLIC_LISTS',links.length);
+           for(const route of links){
+             if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
+             await sleep(4500);
+             const v=await state();
+             console.log('LIVE',JSON.stringify(v));
+             if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
+             if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
+             if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
+             await p.mouse.move(550,340);
+             const row='ytmusic-responsive-list-item-renderer';
+             const cdp=await ctx.newCDPSession(p);
+             await cdp.send('Performance.enable');
+             console.log('STRUCTURE', JSON.stringify(await p.evaluate(row=>{
+               const r=document.querySelector(row), ancestors=[];
+               for(let el=r;el;el=el.parentElement){
+                let s=getComputedStyle(el);
+                ancestors.push([el.localName,el.id,s.display,s.height,s.boxSizing,s.contentVisibility,s.contain,s.appRegion]);
+               }
+               let stats={};for(const e of r.querySelectorAll('*')){
+                 const st=getComputedStyle(e);
+                 const k=st.appRegion+' '+st.position+' '+st.willChange+' '+st.transform+' '+st.animationName;
+                 stats[k]=(stats[k]||0)+1;
+               }
+               return {ancestors,stats,attrs:r.getAttributeNames()};
+             },row)));
+             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+             for(const [name,css] of Object.entries({
+              baseline:'',
+              auto:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important}',
+              isolate:row+'{contain:strict!important;height:68px!important}',
+              drag:row+' *{app-region:none!important;-webkit-app-region:none!important}',
+              pointer:row+' *{pointer-events:none!important;transition:none!important;animation:none!important}',
+              layer:row+'{transform:translateZ(0)!important}',
+              window:row+'[data-far]{content-visibility:hidden!important;contain-intrinsic-block-size:auto 68px!important}'
+             })){
+              const style=await p.addStyleTag({content:css||'/* original */'});
+              if(name==='window')await p.evaluate(row=>{
+               const io=window.liveIO=new IntersectionObserver(es=>es.forEach(e=>e.target.toggleAttribute('data-far',!e.isIntersecting)),{rootMargin:'240px 0px'});
+               document.querySelectorAll(row).forEach(r=>io.observe(r));
+              },row);
+              await sleep(600);
+              let frames=[];
+              const collect=({value})=>frames.push(...value);
+              cdp.on('Tracing.dataCollected',collect);
+              await cdp.send('Tracing.start',{categories:'devtools.timeline,blink.user_timing',transferMode:'ReportEvents'});
+              const before=await metrics();
+              await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
+                 let prev=0,id;
+                 function tick(t){if(prev)g.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
+                 id=requestAnimationFrame(tick);
+                 window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
+              });
+              for(let i=0;i<20;i++){await p.mouse.wheel(0,160);await sleep(20)}
+              const m=await p.evaluate(()=>window.finishLive());
+              const after=await metrics();
+              const end=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
+              await cdp.send('Tracing.end');await end;cdp.off('Tracing.dataCollected',collect);
+              let times={};for(let e of frames)if(e.dur) times[e.name]=(times[e.name]||0)+e.dur;
+              const top=Object.entries(times).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>[k,Math.round(v/1000)]);
+              const delta=Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(after[k]-before[k]).toFixed(3)]));
+              console.log('PROFILE',JSON.stringify({name,...m,...delta,top}));
+              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
+              await sleep(200);
+              await style.evaluate(el=>el.remove());
+             }
+             const link=p.locator('ytmusic-responsive-list-item-renderer a[href*="watch?v="]').first();
+             if(await link.count()){
+              await link.click({timeout:4000});
+              await sleep(12000);
+              console.log('MEDIA',await p.evaluate(()=>[...document.querySelectorAll('video')].map(e=>[e.paused,e.currentTime])));
+              await p.goto(base+'/history',{waitUntil:'domcontentloaded'});
+              await sleep(5000);
+              console.log('HISTORY',JSON.stringify(await state()));
+             }
+             return;
+           }
+           throw Error('no scrollable list');
+           }finally{spawnSync('taskkill',['/PID',String(app.pid),'/T','/F']);}
+          }
+          (async()=>{await run(true);process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
+          '@ | Set-Content live.cjs
+          node live.cjs

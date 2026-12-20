@@ -91,6 +91,17 @@ test('history groups only small track lists and leaves pagination and large days
     await view.happyDOM.waitUntilComplete();
     expect(height()).toBeNull();
     expect(first.parentElement).toBe(list);
+
+    // Desktop shelves can switch to a wrapped track list on navigation.
+    const wrapper = doc.createElement('div');
+    list.replaceWith(wrapper);
+    list.replaceChildren(first, track());
+    wrapper.append(list);
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBe('112');
+    list.append(more);
+    await view.happyDOM.waitUntilComplete();
+    expect(height()).toBeNull();
   } finally {
     stop();
     await view.happyDOM.close();

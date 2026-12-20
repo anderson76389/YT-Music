@@ -10,6 +10,8 @@ export async function checkBrowse(page) {
     ytmusic-two-row-item-renderer { flex:none; width:180px }
     .art { width:40px; height:40px; background:linear-gradient(45deg, maroon, teal) }
     ytmusic-two-row-item-renderer .art { display:block; height:154px; width:160px }
+    .ytSpecTouchFeedbackShapeFill, .ytSpecTouchFeedbackShapeStroke { will-change: opacity }
+    ytmusic-responsive-list-item-renderer[is-playlist-detail-page] { height:68px; margin-bottom:8px }
     h2 { margin:0; height:40px }
     #nav-bar-background { position:fixed; top:0; width:100%; height:64px; backdrop-filter:blur(20px) }
   ` });
@@ -35,8 +37,12 @@ export async function checkBrowse(page) {
       const carousel = '<ytmusic-carousel-shelf-renderer><h2>Today</h2><ytmusic-carousel>' +
         card.repeat(16) + '</ytmusic-carousel></ytmusic-carousel-shelf-renderer>';
       const list = '<ytmusic-shelf-renderer><h2>Today</h2><div id="contents">' + row.repeat(32) + '</div></ytmusic-shelf-renderer>';
-      const playlist = '<ytmusic-playlist-shelf-renderer><div id="contents">' + row.repeat(1500) +
-        '<ytmusic-continuation-item-renderer></ytmusic-continuation-item-renderer></div></ytmusic-playlist-shelf-renderer>';
+      // The desktop site nests #contents in a wrapper, unlike the older
+      // direct-child layout. Include the native continuation in the same list.
+      const track = row.replace('-renderer>', '-renderer is-playlist-detail-page>')
+        .replace('Lire', '<span class="ytSpecTouchFeedbackShapeFill"></span><span class="ytSpecTouchFeedbackShapeStroke"></span>Lire');
+      const playlist = '<ytmusic-playlist-shelf-renderer><div><div id="contents">' + track.repeat(1500) +
+        '<ytmusic-continuation-item-renderer></ytmusic-continuation-item-renderer></div></div></ytmusic-playlist-shelf-renderer>';
       const queue = '<ytmusic-player-queue>' + item('ytmusic-player-queue-item').repeat(800) + '</ytmusic-player-queue>';
       manager.innerHTML = '<ytmusic-section-list-renderer>' +
         ({ carousel: carousel.repeat(80), list: list.repeat(64), playlist, queue })[type] +
@@ -61,7 +67,19 @@ export async function checkBrowse(page) {
       assert.equal(await panel.locator('[data-ytmd-list-height]').count(), 64);
       assert.equal(await panel.locator('h2').first().textContent(), 'Today');
     }
-    if (type === 'playlist') assert.equal(await panel.locator('[data-ytmd-list-height]').count(), 0);
+    if (type === 'playlist') {
+      assert.equal(await panel.locator('[data-ytmd-list-height]').count(), 0);
+      const tracks = panel.locator('ytmusic-responsive-list-item-renderer');
+      assert.equal(initialHeight, 1500 * 76);
+      assert.deepEqual(await tracks.last().evaluate(el => {
+        const style = getComputedStyle(el);
+        return [style.contentVisibility, style.containIntrinsicBlockSize, style.transform !== 'none'];
+      }), ['auto', 'auto 68px', true]);
+      assert.deepEqual(await tracks.first().locator('button > span')
+        .evaluateAll(els => els.map(el => getComputedStyle(el).willChange)), ['auto', 'auto']);
+      assert.equal(await panel.locator('ytmusic-continuation-item-renderer')
+        .evaluate(el => getComputedStyle(el).contentVisibility), 'visible');
+    }
     await page.mouse.move(600, 450);
     assert.equal(await page.locator('#nav-bar-background').evaluate(el => getComputedStyle(el).backdropFilter), 'blur(20px)');
     await page.evaluate(() => {

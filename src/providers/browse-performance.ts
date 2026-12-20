@@ -27,7 +27,10 @@ export function updateTrackGroup(list: Element, marker: string): void {
   if (list.getAttribute(marker) !== estimate) list.setAttribute(marker, estimate);
 }
 
-const LIST = ':is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer) > #contents';
+// The desktop two-column layout inserts a wrapper between the shelf and
+// #contents. Keep the match shallow so nested menus never become track groups.
+const SHELF = ':is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer)';
+export const TRACK_LIST = `${SHELF} > #contents, ${SHELF} > div > #contents`;
 const CAROUSEL = 'ytmusic-carousel-shelf-renderer';
 const ITEM = BROWSE_ITEMS + ', ' + CAROUSEL;
 const MARKER = 'data-ytmd-list-height';
@@ -42,7 +45,7 @@ export function setupBrowsePerformance(doc: Document = document): () => void {
   const flush = () => {
     frame = undefined;
     for (const list of lists) {
-      if (root?.contains(list) && list.matches(LIST)) updateTrackGroup(list, MARKER);
+      if (root?.contains(list) && list.matches(TRACK_LIST)) updateTrackGroup(list, MARKER);
     }
     lists.clear();
   };
@@ -52,13 +55,13 @@ export function setupBrowsePerformance(doc: Document = document): () => void {
   const register = (element: Element) => lists.add(element);
   const collect = (element: Element) => {
     if (element.matches(ITEM)) return;
-    if (element.matches(LIST)) register(element);
-    else if (element.childElementCount) element.querySelectorAll(LIST).forEach(register);
+    if (element.matches(TRACK_LIST)) register(element);
+    else if (element.childElementCount) element.querySelectorAll(TRACK_LIST).forEach(register);
   };
   const observer = new view.MutationObserver(records => {
     for (const record of records) {
       const target = record.target as Element;
-      if (target.id === 'contents' && target.matches(LIST)) {
+      if (target.id === 'contents' && target.matches(TRACK_LIST)) {
         lists.add(target);
         continue;
       }

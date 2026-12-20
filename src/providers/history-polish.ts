@@ -1,4 +1,4 @@
-import { updateTrackGroup } from './browse-performance';
+import { TRACK_LIST, updateTrackGroup } from './browse-performance';
 import { formatHistoryDate } from './history-dates';
 import { BROWSE_ITEMS } from './relevant-mutations';
 import { isHistoryPath } from './sidebar-polish';
@@ -57,7 +57,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       return;
     }
     for (const list of lists) {
-      if (root.contains(list) && list.parentElement?.matches(SHELVES)) updateTrackGroup(list, 'data-ytmd-history-height');
+      if (root.contains(list) && list.matches(TRACK_LIST)) updateTrackGroup(list, 'data-ytmd-history-height');
     }
     lists.clear();
     if (!pending.size) return;
@@ -93,7 +93,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
   });
   const register = (element: Element) => {
     if (element.matches(BROWSE_ITEMS)) return;
-    if (element.id === 'contents' && element.parentElement?.matches(SHELVES)) {
+    if (element.id === 'contents' && element.matches(TRACK_LIST)) {
       lists.add(element);
       observer.observe(element, { childList: true });
       return;
@@ -110,7 +110,7 @@ export function setupHistoryPolish(doc: Document = document): () => void {
   const observer = new view.MutationObserver(records => {
     for (const record of records) {
       const target = record.target as Element;
-      if (target.id === 'contents' && target.parentElement?.matches(SHELVES)) {
+      if (target.id === 'contents' && target.matches(TRACK_LIST)) {
         lists.add(target);
         continue;
       }

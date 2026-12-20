@@ -1,4 +1,4 @@
-name: Vérifier la première descente et les continuations avec couches limitées
+name: Comparer les ajouts de morceaux en tâche de fond et les intervalles entre images
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -91,11 +91,35 @@ jobs:
                const c=items[0]?.closest('ytmusic-playlist-shelf-renderer')?.polymerController;
                return {n:items.length,overlays:items.filter(i=>i.hasAttribute('has-thumbnail-overlay')).length,wrongOrder:items.filter((el,i)=>el.polymerController?.data!==c?.data?.contents[i]?.musicResponsiveListItemRenderer).length,realCovers:items.filter(el=>el.querySelector('img')?.naturalWidth>1).length};
              },row);
+             await p.evaluate(row=>{
+               const root=document.querySelector(row).parentElement;
+               window.measureStamp=[];
+               const c=root.closest('ytmusic-playlist-shelf-renderer').polymerController;
+               const orig=c.stampDomArraySplices_;
+               c.stampDomArraySplices_=function(a,b,rec){
+                 const change=rec?.indexSplices?.[0];
+                 if(a!=='data.contents'||b!=='contents'||!change||change.addedCount<50)return orig.apply(this,arguments);
+                 const end=change.index+change.addedCount,config=this.stampDom[a],start=performance.now();
+                 const batch=1;
+                 let index=change.index;
+                 const step=()=>{
+                   if(this.data?.contents!==change.object)return;
+                   const count=Math.min(end-index,batch),event=config.events;
+                   const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
+                   try{config.events=index+count===end?event:false;orig.call(this,a,b,{indexSplices:[splice]})}finally{config.events=event}
+                   index+=count;
+                   if(index<end)scheduler.postTask(step,{priority:"background",delay:change.index===100?0:change.index===200?4:change.index===300?8:12});
+                   else window.measureStamp.push([batch,Math.round(performance.now()-start),root.children.length]);
+                 };
+                 step();
+               };
+             },row);
+             await sleep(350);
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
                window.stalls=[];
                new PerformanceObserver(entries=>{
-                for (const e of entries.getEntries()) if(e.duration>100)window.stalls.push(Math.round(e.duration));
+                for (const e of entries.getEntries()) if(e.duration>50)window.stalls.push(Math.round(e.duration));
                }).observe({type:'long-animation-frame'});
              });
              const measure=async(label,dir,count,step)=>{
@@ -122,9 +146,10 @@ jobs:
              await measure('back',-1,36,144);
              await sleep(600);
              for(let i=0;i<4;i++){
-              const before=await state();
+              const before=await state();await p.evaluate(()=>{window.stalls=[]});
               await measure('pagination'+i,1,65,152);
-              await sleep(1200);
+              await sleep(6000);
+              console.log("STAMP",JSON.stringify(await p.evaluate(()=>[window.measureStamp,window.stalls.length,window.stalls.sort((a,b)=>b-a).slice(0,6)])));
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -132,10 +157,11 @@ jobs:
              if(large.rows<200) throw Error('short list');
              console.log('LARGE',JSON.stringify(large));
              console.log('STALLS_WHILE_LOADING',JSON.stringify(await p.evaluate(()=>window.stalls.sort((a,b)=>b-a).slice(0,8))));
+             console.log('STAMP',JSON.stringify(await p.evaluate(()=>window.measureStamp)));
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<2;k++){
+             for(let k=0;k<1;k++){
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);

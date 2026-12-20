@@ -1,4 +1,4 @@
-name: Comparer le coût des styles des enfants et des lignes hors champ
+name: Mesurer séparément la construction et le déplacement de chaque ligne native
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -92,9 +92,13 @@ jobs:
               }
           
               for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
+              const stage = list.ownerDocument.createElement('div');
+              stage.style.display='none';stage.className=list.className;
+              list.ownerDocument.body.append(stage);
+              for(let i=0;i<change.index;i++)stage.append(document.createElement('span'));
+              const container=this.getStampContainer_!;
               let index = change.index;
               let active = true;
-              list.setAttribute('data-mode',String(change.index));
               const showAll = () => {
                 list.removeAttribute('data-ytmd-loading-tracks');
                 list.ownerDocument.removeEventListener('keydown', showAll, true);
@@ -102,12 +106,17 @@ jobs:
               };
               const cancel = () => {
                 showAll();
+                stage.remove();
                 finish = undefined;
                 active = false;
                 list.ownerDocument.removeEventListener('visibilitychange', drain);
               };
               const append = (flush: boolean) => {
                 const count = flush ? end - index : 1;
+                const direct=index===change.index||index+count===end;
+                if(index+count===end) {
+                  while(stage.children[change.index]) (list as any).moveBefore(stage.children[change.index],null);
+                }
                 const part = { ...change, object: snapshot, index, addedCount: count,
                   removed: index === change.index ? change.removed : [] };
                 index += count;
@@ -115,11 +124,13 @@ jobs:
                 const events = config.events;
                 try {
                   config.events = index === end;
+                  if(!direct)this.getStampContainer_=()=>stage;
                   original.call(this, path, key, { ...changes, indexSplices: [part] });
                 } catch (error) {
                   cancel();
                   throw error;
                 } finally {
+                  this.getStampContainer_=container;
                   config.events = events;
                 }
               };
@@ -132,7 +143,9 @@ jobs:
                 if (!active) return;
                 if (this.data?.contents !== change.object) return cancel();
                 if (!list.isConnected || list.ownerDocument.hidden) return drain();
-                append(false);
+                if (stage.children[change.index] && index>=end-1) {
+                  (list as any).moveBefore(stage.children[change.index],null);
+                } else append(false);
                 if(active)view!.requestAnimationFrame(next);
               };
               // Do not constrain keyboard navigation or leave rows hidden after load.
@@ -215,12 +228,6 @@ jobs:
                return {n:items.length,overlays:items.filter(i=>i.hasAttribute('has-thumbnail-overlay')).length,wrongOrder:items.filter((el,i)=>el.polymerController?.data!==c?.data?.contents[i]?.musicResponsiveListItemRenderer).length,realCovers:items.filter(el=>el.querySelector('img')?.naturalWidth>1).length};
              },row);
              console.log('STAMP',await p.evaluate(row=>Object.hasOwn(document.querySelector(row).closest("ytmusic-playlist-shelf-renderer").polymerController,"stampDomArraySplices_"),row));
-             await p.addStyleTag({content:`
-              #contents[data-ytmd-loading-tracks][data-mode="100"]>ytmusic-responsive-list-item-renderer:nth-child(n+102),
-              #contents[data-ytmd-loading-tracks][data-mode="300"]>ytmusic-responsive-list-item-renderer:nth-child(n+302) {display:none!important}
-              #contents[data-ytmd-loading-tracks][data-mode="200"]>ytmusic-responsive-list-item-renderer:not([data-ytmd-near])>* {display:none!important}
-              #contents[data-ytmd-loading-tracks][data-mode="400"]>ytmusic-responsive-list-item-renderer:not([data-ytmd-near]) {display:none!important}
-             `});
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
                window.stalls=[];
@@ -251,7 +258,7 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             for(let i=0;i<4;i++){
+             for(let i=0;i<3;i++){
               const before=await state();
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
@@ -266,14 +273,14 @@ jobs:
                 raf=requestAnimationFrame(tick);
                 window.endBatch=()=>{cancelAnimationFrame(raf);observe.disconnect();
                   const active=marks.filter(([t,d])=>t>=started&&t-d<=ended+35).map(m=>m[1]).sort((a,b)=>a-b);
-                  return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
+                  return {parts:[0,1].map(i=>{const values=marks.filter(([t,d])=>t>=started&&t-d<=ended+35).map(m=>m[1]);const part=i===0?values.slice(0,93):values.slice(100);return [part.length,Math.round(part.reduce((a,b)=>a+b,0)/part.length),Math.round(Math.max(...part))]}),ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
                 };
               },row);
               await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(({row,initial})=>{
                 const list=document.querySelector(row).parentElement;
                 return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');
-              },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
+              },{row,initial:before.rows},{timeout:22000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
               console.log("STAMP",JSON.stringify(await checkRows()));const after=await state();

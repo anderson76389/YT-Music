@@ -75,24 +75,17 @@ jobs:
              const row='ytmusic-responsive-list-item-renderer';
              const diagnostic=await p.evaluate(row=>{
                const r=document.querySelector(row);
-               const elements=[r,...r.querySelectorAll('*')];
-               for(let parent=r.parentElement;parent;parent=parent.parentElement)elements.push(parent);
-               for(const el of elements){
-                 for(const obj of [el,el.polymerController,el.inst]){
-                   if(typeof obj?.computeShouldAddPaddingToMenu!=='function')continue;
-                   const stats=[...document.querySelectorAll(row)].slice(0,100).map(e=>[e.hasAttribute('should-add-padding-to-menu'),e.querySelector('#menu')?.getAttributeNames()]);
-                   return {tag:el.localName,fn:String(obj.computeShouldAddPaddingToMenu).slice(0,850),attrs:el.getAttributeNames(),states:[...new Set(stats.map(a=>JSON.stringify(a)))].slice(0,3)};
-                 }
-               }
-               return 'none';
+               const items=[...r.parentElement.children].filter(e=>e.localName!==row);
+               const shelf=r.closest('ytmusic-playlist-shelf-renderer');
+               return [items.map(e=>e.localName).slice(0,8),[...shelf.querySelectorAll('dom-repeat,template')].filter(e=>!e.closest(row)).slice(0,8).map(e=>[e.localName,e.getAttributeNames(),e.initialCount,e.targetFramerate,e.items?.length,e.renderedItemCount]),typeof r.computeShouldAddPaddingToMenu,typeof r.polymerController?.computeShouldAddPaddingToMenu];
              },row);
-             console.log('PADDING',JSON.stringify(diagnostic));
+             console.log('REPEAT',JSON.stringify(diagnostic));
              const cdp=await ctx.newCDPSession(p);
              await cdp.send('Performance.enable');
              for(const [name,style] of [
                ['normal',''],
-               ['isolate',row+'{contain:strict!important;height:68px!important}'],
-               ['group',row+'{content-visibility:visible!important;transform:none!important}']
+               ['nativeChunks',''],
+               ['chunksAgain','']
              ]){
               const element=await p.addStyleTag({content:style||'/* normal */'});
               await sleep(500);

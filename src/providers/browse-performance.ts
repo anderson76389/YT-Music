@@ -47,11 +47,14 @@ export function createTrackViewport(doc: Document) {
   const view = doc.defaultView ?? window;
   const near = 'data-ytmd-near';
   const tracked = new WeakSet<Element>();
+  // The actual scroll port can be #content or #layout. rootMargin alone
+  // is clipped by a nested scroll port.
+  const margin = { rootMargin: '540px 0px', scrollMargin: '360px 0px' };
   const observer = new view.IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       if (tracked.has(target)) target.toggleAttribute(near, isIntersecting);
     }
-  }, { rootMargin: '540px 0px' });
+  }, margin);
   const register = (el: Element) => {
     if (el.localName !== TRACK || tracked.has(el)) return;
     tracked.add(el);

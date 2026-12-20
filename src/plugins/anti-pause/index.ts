@@ -103,6 +103,11 @@ export default createPlugin<
         );
 
         if (!this.running || generation !== this.generation) return;
+        // Keep the initial cosmetic pass and all network filters. Re-scanning
+        // the whole scrolling surface on every class change can consume
+        // several frames on long playlists. Dynamic ad slots already have
+        // targeted CSS and the player observer below.
+        blocker.onIsMutationObserverEnabled = async () => false;
         preserveNativeHistory(blocker);
         blocker.enableBlockingInSession(window.webContents.session);
         this.blocker = blocker;

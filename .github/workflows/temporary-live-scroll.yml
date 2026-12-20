@@ -1,4 +1,4 @@
-name: Préparer les lignes natives dans un espace isolé et mesurer leur insertion
+name: Comparer le coût des styles des enfants et des lignes hors champ
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -92,13 +92,9 @@ jobs:
               }
           
               for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
-              const stage = list.ownerDocument.createElement('div');
-              stage.style.display='none';
-              list.ownerDocument.body.append(stage);
-              for(let i=0;i<change.index;i++)stage.append(document.createElement('span'));
-              const container=this.getStampContainer_!;
               let index = change.index;
               let active = true;
+              list.setAttribute('data-mode',String(change.index));
               const showAll = () => {
                 list.removeAttribute('data-ytmd-loading-tracks');
                 list.ownerDocument.removeEventListener('keydown', showAll, true);
@@ -106,17 +102,12 @@ jobs:
               };
               const cancel = () => {
                 showAll();
-                stage.remove();
                 finish = undefined;
                 active = false;
                 list.ownerDocument.removeEventListener('visibilitychange', drain);
               };
               const append = (flush: boolean) => {
                 const count = flush ? end - index : 1;
-                const direct=index===change.index||index+count===end;
-                if(index+count===end) {
-                  while(stage.children[change.index]) (list as any).moveBefore(stage.children[change.index],null);
-                }
                 const part = { ...change, object: snapshot, index, addedCount: count,
                   removed: index === change.index ? change.removed : [] };
                 index += count;
@@ -124,13 +115,11 @@ jobs:
                 const events = config.events;
                 try {
                   config.events = index === end;
-                  if(!direct)this.getStampContainer_=()=>stage;
                   original.call(this, path, key, { ...changes, indexSplices: [part] });
                 } catch (error) {
                   cancel();
                   throw error;
                 } finally {
-                  this.getStampContainer_=container;
                   config.events = events;
                 }
               };
@@ -226,6 +215,12 @@ jobs:
                return {n:items.length,overlays:items.filter(i=>i.hasAttribute('has-thumbnail-overlay')).length,wrongOrder:items.filter((el,i)=>el.polymerController?.data!==c?.data?.contents[i]?.musicResponsiveListItemRenderer).length,realCovers:items.filter(el=>el.querySelector('img')?.naturalWidth>1).length};
              },row);
              console.log('STAMP',await p.evaluate(row=>Object.hasOwn(document.querySelector(row).closest("ytmusic-playlist-shelf-renderer").polymerController,"stampDomArraySplices_"),row));
+             await p.addStyleTag({content:`
+              #contents[data-ytmd-loading-tracks][data-mode="100"]>ytmusic-responsive-list-item-renderer:nth-child(n+102),
+              #contents[data-ytmd-loading-tracks][data-mode="300"]>ytmusic-responsive-list-item-renderer:nth-child(n+302) {display:none!important}
+              #contents[data-ytmd-loading-tracks][data-mode="200"]>ytmusic-responsive-list-item-renderer:not([data-ytmd-near])>* {display:none!important}
+              #contents[data-ytmd-loading-tracks][data-mode="400"]>ytmusic-responsive-list-item-renderer:not([data-ytmd-near]) {display:none!important}
+             `});
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
                window.stalls=[];
@@ -274,7 +269,7 @@ jobs:
                   return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
                 };
               },row);
-              await measure('pagination'+i,1,65,152);
+              await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(({row,initial})=>{
                 const list=document.querySelector(row).parentElement;
                 return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');

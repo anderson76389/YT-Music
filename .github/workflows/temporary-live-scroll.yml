@@ -76,63 +76,33 @@ jobs:
              const cdp=await ctx.newCDPSession(p);
              await cdp.send('Performance.enable');
              console.log('MENU',await p.evaluate(row=>{
-               const r=document.querySelector(row);
-               const c=r.polymerController||r;
-               const name='computeShouldAddPaddingToMenu';
-               const method=c[name];
-               let proto=Object.getPrototypeOf(c),depth=0;
-               while(proto&&!Object.hasOwn(proto,name)){proto=Object.getPrototypeOf(proto);depth++}
-               if(!proto)return ['no prototype'];
-               const has=proto.computeHasThumbnailOverlay;window.prepared=0;
-               proto.computeHasThumbnailOverlay=function(data,ready){
-                 if(ready===false&&data?.overlay&&Array.isArray(data.flexColumns)){window.prepared++;return has.call(this,data,true)}
-                 return has.apply(this,arguments);
-               };
-               window.calls=0;window.skipped=0;
-               proto[name]=function(data){
-                  window.calls++;
-                  if(data&& (data.badges==null||data.badges.length===0)){window.skipped++;return false}
-                  return method.apply(this,arguments);
-               };
-               return [depth,method.length,typeof c.getMenu,Object.getOwnPropertyNames(Object.getPrototypeOf(c)).filter(k=>/overlay|visible|view|thumb|intersect/i.test(k))];
-             },row));
-             const info=await p.evaluate(row=>{
-              const el=document.querySelector(row),shelf=el.closest('ytmusic-playlist-shelf-renderer');
-              const c=shelf.polymerController;
-              const map={};
-              let obj=c;
-              for(let i=0;i<9&&obj;i++,obj=Object.getPrototypeOf(obj)){
-                const names=Object.getOwnPropertyNames(obj).filter(k=>/stamp|continu|render|^data|contents|item.*chang|^append|^splice|^batch|^chunk|^lazy|^limit|^defer/i.test(k));
-                if(names.length)map[i]=names.slice(0,38);
-              }
+              const r=document.querySelector(row),ctrl=r.polymerController;
+              const c=r.closest('ytmusic-playlist-shelf-renderer').polymerController;
               const methods={};
-              for(const n of ['stampDomArray_','stampDomArray','appendContinuationItems','appendContinuationItems_','onDataChanged','contentsChanged','dataChanged','onContentsChanged','handleAppendContinuationItemsAction']){
-               if(typeof c[n]==='function')methods[n]=String(c[n]).slice(0,340);
+              for(const n of ['stampDomArraySplices_','handleAppendContinuationItemsAction','rendererStamperApplyChangeRecord_','deferRenderStamperBinding_','flushRenderStamperComponentBindings_','onAppendContinuationItemsActionFinished','stampcontents_','setComponentData_']){
+                if(typeof c[n]==='function')methods[n]=String(c[n]).slice(0,2000);
               }
-              const entry=el.polymerController;
-              return {map,methods,props:Object.getOwnPropertyNames(Object.getPrototypeOf(entry)).filter(k=>/data|update|render|ready|connect|prepare/i.test(k)),has:document.querySelectorAll(row+'[has-thumbnail-overlay]').length};
-             },row);
-             console.log('LIST',JSON.stringify(info));
-             for(const [label,style] of [
-              ['native',''],
-              ['noDrag','* ,*::before,*::after {-webkit-app-region:none!important}'],
-              ['noVisibility',row+'{content-visibility:visible!important}'],
-              ['offscreen',row+'{content-visibility:hidden!important}']
-             ]){
-              const css=await p.addStyleTag({content:style||'/* original */'});
-              await sleep(350);
-              const n=(await state()).rows;
-              await p.evaluate(()=>{
-               window.frames=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>{
-                 if(e.duration>100)window.frames.push([Math.round(e.duration),Math.round(e.renderStart-e.startTime),e.scripts.slice(0,4).map(s=>[s.duration,s.forcedStyleAndLayoutDuration])])
-               })).observe({type:'long-animation-frame'});
-               window.liveTarget.scrollTop=window.liveTarget.scrollHeight;
-              });
-              await p.waitForFunction(count=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').length>count,n,{timeout:8500}).catch(()=>{});
-              await sleep(600);
-              console.log('LOAD',label,(await state()).rows,JSON.stringify(await p.evaluate(()=>window.frames.sort((a,b)=>b[0]-a[0]).slice(0,1))));
-              await css.evaluate(e=>e.remove());
-             }
+              const proto=Object.getPrototypeOf(ctrl);
+              const orig=proto.computeShouldAddPaddingToMenu;
+              const badges=[...document.querySelectorAll(row)].map(el=>el.polymerController.data?.badges).filter(b=>b?.length).flat().map(x=>[Object.keys(x),x.musicInlineBadgeRenderer?.icon?.iconType]).slice(0,6);
+              proto.computeShouldAddPaddingToMenu=function(d){if(d?.flexColumns&&(!d.badges||d.badges.every(x=>x.musicInlineBadgeRenderer?.icon?.iconType!=='RSS')))return false;return orig.apply(this,arguments)};
+              const el=document.createElement(row);
+              const p=el.polymerController;
+              window.records=[];
+              for(const n of ['stampDomArraySplices_','stampDomArray_','rendererStamperApplyChangeRecord_','deferRenderStamperBinding_','flushRenderStamperComponentBindings_','splice','push']){
+                const fn=c[n];if(typeof fn!=='function')continue;
+                c[n]=function(...args){
+                 const t=performance.now();
+                 const item=[n,...args.slice(0,5).map(a=>typeof a==='string'?(/^(data|contents)/.test(a)?a.slice(0,40):'str'):typeof a==='number'?a:Array.isArray(a)?['arr',a.length]:a&&typeof a==='object'?[Object.keys(a).slice(0,6),a.addedCount,a.index]:typeof a)];
+                 if(window.records.length<15)window.records.push(item);
+                 const result=fn.apply(this,args);item.push(Math.round(performance.now()-t));return result;
+                }
+              }
+              return JSON.stringify({methods,badges,early:!!p,match:!!p&&Object.getPrototypeOf(p)===proto,menu:String(orig),overlay:String(ctrl.computeHasThumbnailOverlay),vis:String(ctrl.onPrescanVisible)});
+             },row));
+             await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
+             await sleep(4500);
+             console.log('TIMES',JSON.stringify(await p.evaluate(()=>window.records)));
              return;
            }
            throw Error('no scrollable list');

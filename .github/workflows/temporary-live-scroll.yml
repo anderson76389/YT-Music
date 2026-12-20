@@ -1,4 +1,4 @@
-name: Mesurer le coût par image des lignes hors champ et des ajouts unitaires
+name: Mesurer en continu les images pendant ajout à chaque rafraîchissement et préaffichage
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -108,13 +108,20 @@ jobs:
                    const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
                    try{config.events=index+count===end?event:false;orig.call(this,a,b,{indexSplices:[splice]})}finally{config.events=event}
                    index+=count;
-                   if(index<end)scheduler.yield().then(step);
+                   if(index<end)requestAnimationFrame(step);
                    else window.measureStamp.push([batch,Math.round(performance.now()-start),root.children.length]);
                  };
                  step();
                };
              },row);
-             await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within){content-visibility:hidden!important}'});
+             await p.evaluate(row=>{
+               const root=document.querySelector(row).parentElement;
+               const io=new IntersectionObserver(entries=>{for(const entry of entries) entry.target.toggleAttribute('data-range',entry.isIntersecting)}, {scrollMargin:'360px 0px',rootMargin:'360px 0px'});
+               const add=e=>{if(e.localName===row)io.observe(e)};
+               [...root.children].forEach(add);
+               new MutationObserver(rs=>rs.forEach(r=>r.addedNodes.forEach(add))).observe(root,{childList:true});
+             },row);
+             await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-range]):not(:focus-within){content-visibility:hidden!important}'});
              await sleep(350);
              const cdp=await ctx.newCDPSession(p);
              await cdp.send('Performance.enable');
@@ -123,7 +130,7 @@ jobs:
              await p.evaluate(()=>{
                window.stalls=[];
                new PerformanceObserver(entries=>{
-                for (const e of entries.getEntries()) if(e.duration>100)window.stalls.push(Math.round(e.duration));
+                for (const e of entries.getEntries()) if(e.duration>50)window.stalls.push(Math.round(e.duration));
                }).observe({type:'long-animation-frame'});
              });
              const measure=async(label,dir,count,step)=>{
@@ -143,7 +150,7 @@ jobs:
               const m=await p.evaluate(()=>window.stopLive());
               const v=await state();
               const end=await metrics();
-              console.log('STAMP',label,Object.keys(end).map(k=>Math.round((end[k]-costs[k])*1000/m.n)),await p.locator('[data-ytmd-near]').count());
+              console.log('STAMP',label,Object.keys(end).map(k=>Math.round((end[k]-costs[k])*1000/m.n)),await p.locator('[data-range]').count());
               console.log('REAL',JSON.stringify({label,from:initial.rows,to:v.rows,loaded:v.images,...m}));
               if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
               return m;
@@ -154,7 +161,7 @@ jobs:
              for(let i=0;i<4;i++){
               const before=await state();
               await measure('pagination'+i,1,65,152);
-              await sleep(3200);
+              const gaps=await p.evaluate(()=>new Promise(resolve=>{let prev=0,start=performance.now(),g=[];requestAnimationFrame(function tick(t){if(prev)g.push(t-prev);prev=t;if(t-start<5200)requestAnimationFrame(tick);else resolve([g.length,Math.round(Math.max(...g)),g.filter(n=>n>20).length])})})); console.log('STAMP',gaps);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -167,7 +174,7 @@ jobs:
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
              for(let k=0;k<2;k++){
-              if(k===1)await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within){content-visibility:auto!important}'});
+              if(k===1)await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-range]):not(:focus-within){content-visibility:auto!important}'});
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);

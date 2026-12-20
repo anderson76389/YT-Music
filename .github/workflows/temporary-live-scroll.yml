@@ -75,10 +75,29 @@ jobs:
              const row='ytmusic-responsive-list-item-renderer';
              const cdp=await ctx.newCDPSession(p);
              await cdp.send('Performance.enable');
+             const checkHas=async(remove)=>p.evaluate(remove=>{
+                const selectors=[];
+                for(const sheet of [...document.styleSheets,...document.adoptedStyleSheets]){
+                 let rules;
+                 try{rules=Array.from(sheet.cssRules)}catch{continue}
+                 for(const rule of rules){
+                  if(!rule.selectorText?.includes(':has('))continue;
+                  if(rule.selectorText.includes('ytmusic-app:has(ytmusic-player')){
+                    if(remove)rule.selectorText='ytmusic-app[data-ytmd-expanded-video] ~ nav[data-ytmd-main-panel]';
+                    selectors.push(rule.selectorText);
+                  }
+                 }
+                }
+                return selectors;
+             },remove);
+             console.log('HAS',await checkHas(false));
              for(let i=0;i<4;i++){
               const n=(await state()).rows;
+              if(i===1)console.log('OPT',await checkHas(true));
+              const start=Date.now();
               await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(count=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').length>count,n,{timeout:10000}).catch(()=>{});
+              console.log('LOADING',n,Date.now()-start);
               await sleep(900);
               if((await state()).rows===n)break;
              }
@@ -86,11 +105,9 @@ jobs:
              const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
              for(const [name,style] of [
               ['start',''],
-              ['noHover',row+'{pointer-events:none!important}'],
-              ['noEffects',row+' *{will-change:auto!important;transition:none!important;animation:none!important}'],
-              ['isolate',row+'{contain:strict!important;height:68px!important}'],
-              ['again',''],
-              ['againWarm','']
+              ['noHover',''],
+              ['noEffects',''],
+              ['isolate','']
              ]){
               const element=await p.addStyleTag({content:style||'/* normal */'});
               await p.evaluate(name=>{window.liveTarget.scrollTop=1000+['start','noHover','noEffects','isolate'].indexOf(name)*7200;if(name.startsWith('again'))window.liveTarget.scrollTop=1000;},name);

@@ -52,6 +52,11 @@ jobs:
            await sleep(4500);
            console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
+           await p.addInitScript(()=>{
+             const style=document.createElement('style'); style.textContent='ytmusic-responsive-list-item-renderer{content-visibility:auto;contain-intrinsic-block-size:auto 68px;transform:translateZ(0)}ytmusic-responsive-list-item-renderer :is(.ytSpecTouchFeedbackShapeFill,.ytSpecTouchFeedbackShapeStroke){will-change:auto!important}';
+             const install=()=>{if(document.documentElement){document.documentElement.append(style)}else setTimeout(install,0)};
+             install();
+           });
            await p.goto(base+'/search?q=top+500+songs',{waitUntil:'domcontentloaded'});
            await sleep(5000);
            const category=p.getByText(/^(Playlists|Community playlists|Playlists de la communauté)$/i).first();
@@ -84,19 +89,12 @@ jobs:
                return {ancestors,stats,attrs:r.getAttributeNames()};
              },row)));
              const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-             for(const [name,css] of Object.entries({
-              flatten:row+' *{will-change:auto!important}',
-              autoFlat:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important} '+row+' *{will-change:auto!important}',
-              autoLayer:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;translate:0 0 0.01px}',
-              autoZ:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)}',
-              combine:row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)} '+row+' *{will-change:auto!important}'
-             })){
-              const style=await p.addStyleTag({content:css||'/* original */'});
-              if(name==='window')await p.evaluate(row=>{
-               const io=window.liveIO=new IntersectionObserver(es=>es.forEach(e=>e.target.toggleAttribute('data-far',!e.isIntersecting)),{rootMargin:'240px 0px'});
-               document.querySelectorAll(row).forEach(r=>io.observe(r));
-              },row);
-              await sleep(600);
+             for(const name of ['pagination','next']){
+              await cdp.send('Profiler.enable');await cdp.send('Profiler.setSamplingInterval',{interval:1500});
+              await cdp.send('Profiler.start');
+              await p.evaluate(()=>{window.delays=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>{
+                 if(e.duration>85)window.delays.push([Math.round(e.duration),Math.round(e.renderStart-e.startTime),e.scripts.sort((a,b)=>b.duration-a.duration).slice(0,4).map(s=>[s.sourceFunctionName,s.sourceCharPosition,s.invoker,s.duration,s.forcedStyleAndLayoutDuration])])
+              })).observe({type:'long-animation-frame'});});
               let frames=[];
               const collect=({value})=>frames.push(...value);
               cdp.on('Tracing.dataCollected',collect);
@@ -108,7 +106,17 @@ jobs:
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
               });
-              for(let i=0;i<32;i++){await p.mouse.wheel(0,140);await sleep(24)}
+              const startRows=(await state()).rows;
+              for(let i=0;i<62;i++){await p.mouse.wheel(0,168);await sleep(24);
+                if(i%5===4&&await p.evaluate(startRows=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').length>startRows,startRows))break;}
+              await sleep(1000);
+              console.log('DELAYS',JSON.stringify(await p.evaluate(()=>window.delays.sort((a,b)=>b[0]-a[0]).slice(0,7))));
+              const {profile}=await cdp.send('Profiler.stop');
+              const nodes=new Map(profile.nodes.map(n=>[n.id,n]));
+              for(const n of nodes.values()) for(const c of n.children||[])nodes.get(c).parent=n;
+              const stack=n=>{let frames=[];while(n&&frames.length<6){frames.push(n.callFrame.functionName+':'+n.callFrame.lineNumber+':'+n.callFrame.columnNumber);n=n.parent}return frames};
+              console.log('CPU',JSON.stringify(profile.nodes.sort((a,b)=>b.hitCount-a.hitCount).slice(0,14).map(n=>[n.hitCount,stack(n)])));
+              console.log('PAGE',JSON.stringify(await state()));
               const m=await p.evaluate(()=>window.finishLive());
               const after=await metrics();
               const end=new Promise(r=>cdp.once('Tracing.tracingComplete',r));
@@ -117,27 +125,6 @@ jobs:
               const top=Object.entries(times).sort((a,b)=>b[1]-a[1]).slice(0,12).map(([k,v])=>[k,Math.round(v/1000)]);
               const delta=Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(after[k]-before[k]).toFixed(3)]));
               console.log('PROFILE',JSON.stringify({name,...m,...delta,top}));
-              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
-              await sleep(200);
-              await style.evaluate(el=>el.remove());
-             }
-             for(const css of [
-              row+'{content-visibility:auto!important;contain-intrinsic-block-size:auto 68px!important;transform:translateZ(0)} '+row+' *{will-change:auto!important}'
-             ]){
-               await p.addStyleTag({content:css});
-               await sleep(600);
-               for(const direction of [1,-1,1,-1]){
-                 await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
-                   let prev=0,id;
-                   function tick(t){if(prev)g.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
-                   id=requestAnimationFrame(tick);
-                   window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
-                 });
-                 for(let i=0;i<120;i++){await p.mouse.wheel(0,direction*160);await sleep(24);
-                   if(i%10===9&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction)){await sleep(120);if(await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}}
-                 const m=await p.evaluate(()=>window.finishLive());
-                 console.log('LONG',JSON.stringify({...await state(),...m}));
-               }
              }
              return;
            }

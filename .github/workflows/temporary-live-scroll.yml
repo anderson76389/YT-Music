@@ -49,7 +49,7 @@ jobs:
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
            const l=window.liveTarget=targets[0];
            return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox'),empty:/Lorsque vous aurez|When you listen|History is empty/i.test(document.body.innerText)}});
-           await sleep(6000);
+           await sleep(4500);
            console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
            await p.addInitScript(()=>{
@@ -84,14 +84,24 @@ jobs:
                 const end=change.index+change.addedCount;
                 let index=change.index;
                 const start=performance.now();
+                const batch=change.index===100?1:change.index===200?2:change.index===300?5:12;
+                const config=this.stampDom[a];
+                const event=config.events;
+                let duration=0;
+                if(change.index===100)try{window.cost.push(String(this.onRendererstamperFinished).slice(0,600))}catch{}
                 const step=()=>{
                  if(this.data?.contents!==change.object)return;
-                 const count=Math.min(end-index,1);
+                 const count=Math.min(end-index,batch);
                  const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
-                 orig.call(this,a,b,{indexSplices:[splice]});
+                 const t=performance.now();
+                 try{
+                   config.events=index+count===end?event:false;
+                   orig.call(this,a,b,{indexSplices:[splice]});
+                 }finally{config.events=event}
+                 duration+=performance.now()-t;
                  index+=count;
                  if(index<end)requestAnimationFrame(()=>setTimeout(step,0));
-                 else window.cost.push(['duration',performance.now()-start,this.getStampContainer_(b).childElementCount])
+                 else window.cost.push(['duration',performance.now()-start,duration,this.getStampContainer_(b).childElementCount])
                 };
                 step();
               };
@@ -109,7 +119,7 @@ jobs:
            console.log('PUBLIC_LISTS',links.length);
            for(const route of links){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
-             await sleep(6000);
+             await sleep(4500);
              const v=await state();
              console.log('LIVE',JSON.stringify(v));
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
@@ -125,7 +135,7 @@ jobs:
              await p.evaluate(()=>{
                window.stalls=[];
                new PerformanceObserver(entries=>{
-                for (const e of entries.getEntries()) if(e.duration>100)window.stalls.push(Math.round(e.duration));
+                for (const e of entries.getEntries()) if(e.duration>50)window.stalls.push([Math.round(e.duration),Math.round(e.renderStart-e.startTime),e.scripts.slice(0,2).map(s=>[s.duration,s.forcedStyleAndLayoutDuration])]);
                }).observe({type:'long-animation-frame'});
              });
              const measure=async(label,dir,count,step)=>{
@@ -161,7 +171,7 @@ jobs:
              const large=await state();
              console.log('COST',JSON.stringify(await p.evaluate(()=>window.cost))); if(large.rows<200) throw Error('short list');
              console.log('LARGE',JSON.stringify(large));
-             console.log('STALLS_WHILE_LOADING',await p.evaluate(()=>window.stalls.sort((a,b)=>b-a).slice(0,8)));
+             console.log('STALLS_WHILE_LOADING',await p.evaluate(()=>JSON.stringify(window.stalls.slice(0,5))));
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);

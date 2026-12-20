@@ -1,4 +1,4 @@
-name: Tester les continuations compilées et le menu au clavier sur le titre 146
+name: Comparer les commandes natives au clavier avant et après le premier lot de titres
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -37,7 +37,7 @@ jobs:
           const { spawn,spawnSync }=require('node:child_process');
           const fs=require('node:fs'),path=require('node:path');
           const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          async function run(glass){
+          async function run(glass,attempt){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
            const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
@@ -80,6 +80,7 @@ jobs:
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
              if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
              if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
+             if(v.surface!=='content'&&attempt<2)return false;
              await p.mouse.move(550,340);
              const row='ytmusic-responsive-list-item-renderer';
              const sample=()=>p.evaluate(row=>{
@@ -142,16 +143,21 @@ jobs:
               await measure('up'+k,-1,count+2,152);
              }
              console.log('END',JSON.stringify(await state()),JSON.stringify(await checkRows()));
-             const added=p.locator('ytmusic-playlist-shelf-renderer #contents > '+row).nth(145);
-             await added.scrollIntoViewIfNeeded();
-             const action=added.locator('ytmusic-menu-renderer button,ytmusic-menu-renderer tp-yt-paper-icon-button').first();
-             await action.focus({timeout:5000});
-             await p.keyboard.press('Enter');
-             const popup=p.locator('ytmusic-menu-popup-renderer:visible').first();
-             await popup.waitFor({timeout:6000});
-             await p.keyboard.press('Escape');
-             await popup.waitFor({state:'hidden',timeout:5000});
-             console.log('STAMP', 'keyboard OK', await added.evaluate(el=>[el.parentElement.hasAttribute('data-ytmd-loading-tracks'),!!el.querySelector('a[href]'),!!el.querySelector('ytmusic-item-thumbnail-overlay-renderer')]));
+             for(const i of [1,145]){
+              const added=p.locator('ytmusic-playlist-shelf-renderer #contents > '+row).nth(i);
+              await added.scrollIntoViewIfNeeded();
+              await added.hover({timeout:5000});
+              await sleep(500);
+              console.log("STAMP buttons",i,JSON.stringify(await added.evaluate(el=>[...el.querySelectorAll('ytmusic-menu-renderer :is(button,tp-yt-paper-icon-button,[role=button])')].map(e=>[e.localName,e.getAttribute('aria-label'),e.id,e.getBoundingClientRect().width]))));
+              const action=added.locator('ytmusic-menu-renderer button:visible,ytmusic-menu-renderer tp-yt-paper-icon-button:visible').last();
+              await action.focus({timeout:5000});
+              await p.keyboard.press('Enter');
+              await sleep(750);
+              console.log('STAMP', 'keyboard',i,JSON.stringify(await p.evaluate(()=>[document.activeElement?.localName,...[...document.querySelectorAll('ytmusic-popup-container *,[role=menu],tp-yt-iron-dropdown')].filter(e=>e.getBoundingClientRect().height>0).slice(0,12).map(e=>e.localName)])));
+              await p.keyboard.press('Escape');
+              await sleep(350);
+              console.log('STAMP', 'row',i,await added.evaluate(el=>[el.parentElement.hasAttribute('data-ytmd-loading-tracks'),!!el.querySelector('a[href]'),!!el.querySelector('ytmusic-item-thumbnail-overlay-renderer')]));
+             }
              console.log('CONTROLS',await p.evaluate(row=>{
               const el=document.querySelector(row);
               const menu=el.querySelector('ytmusic-menu-renderer button,ytmusic-menu-renderer tp-yt-paper-icon-button');
@@ -164,6 +170,6 @@ jobs:
            throw Error('no scrollable list');
            }finally{spawnSync('taskkill',['/PID',String(app.pid),'/T','/F']);}
           }
-          (async()=>{await run(true);process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
+          (async()=>{for(let a=0;a<3;a++){if(await run(true,a)!==false)break;await sleep(1300)}process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
           '@ | Set-Content live.cjs
           node live.cjs

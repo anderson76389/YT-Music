@@ -16,10 +16,20 @@ const containers = new WeakMap<Shelf, Element>();
 const track = 'ytmusic-responsive-list-item-renderer';
 const marker = 'ytmusic-continuation-item-renderer';
 
+// Keep the work per paint small on a busy machine. A stamp can look cheap
+// synchronously but trigger a full style recalculation after returning.
+// While idle, two rows amortize that cost. Motion uses a single row.
+export function nextTrackBatch(previous: number, elapsedMs: number): number {
+  if (elapsedMs > 65) return Math.max(2, previous - 1);
+  if (elapsedMs < 28) return Math.min(4, previous + 1);
+  return previous;
+}
+
 export function paceContinuations(initialList: Element): void {
   const view = initialList.ownerDocument.defaultView;
   if (!view?.requestAnimationFrame) return;
   const request = view.requestAnimationFrame.bind(view);
+  const now = () => view.performance.now();
   const ElementClass = view.Element;
   const cancelFrame = view.cancelAnimationFrame.bind(view);
   const host = initialList.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
@@ -128,21 +138,38 @@ export function paceContinuations(initialList: Element): void {
     const afterPaint = () => {
       if (active) frame = request(next);
     };
-    let skipped = false;
+    let batchSize = 2;
+    let lastInput = -Infinity;
+    let lastAppend = now();
+    let direction = 0;
     const next = () => {
       frame = undefined;
       if (!active) return;
       if (!isCurrent()) return cancel();
       if (!list.isConnected || list.ownerDocument.hidden) return drain();
-      // A stamp invalidates styles throughout the shelf. Amortize that
-      // cost over a few tracks, and leave the next paint free on wheel
-      // input. When moving away from the new music, yield first.
-      const yieldFrame = motion < 0 && !skipped;
-      const scrolling = motion !== 0;
-      motion = 0;
-      skipped = yieldFrame;
-      if (!yieldFrame) append(scrolling ? 4 : 8);
-      if (active) frame = request(scrolling && !yieldFrame ? afterPaint : next);
+      const start = now();
+      if (motion) {
+        direction = motion;
+        lastInput = start;
+        motion = 0;
+      }
+      // A wheel gesture spans multiple paints. Avoid bursting between
+      // notches and yield when scrolling away from the newly added tracks.
+      const moving = start - lastInput < 85;
+      if (moving && direction < 0 && start - lastAppend < 240) {
+        frame = request(next);
+        return;
+      }
+      lastAppend = start;
+      append(moving ? 1 : batchSize);
+      if (!active) return;
+      frame = request(() => {
+        if (!active) return;
+        const elapsed = now() - start;
+        if (!moving) batchSize = nextTrackBatch(batchSize, elapsed);
+        if (moving || motion || elapsed > 40) afterPaint();
+        else next();
+      });
     };
     // This marker controls grouping only. Existing tracks remain available
     // for pointer, keyboard, accessibility and find-in-page during a load.

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
 import { createTrackViewport, updateTrackGroup } from '../browse-performance';
-import { paceContinuations } from '../track-pagination';
+import { nextTrackBatch, paceContinuations } from '../track-pagination';
 
 function fixture(history = false) {
   const view = new Window();
@@ -105,6 +105,8 @@ test('Tab leaves the pending page active without forcing a synchronous flush', a
 test('short history shelves pace their first continuation and give reverse scrolling a frame', async () => {
   const { view, list, calls, load } = fixture(true);
   try {
+    let time = 0;
+    Object.defineProperty(view, 'performance', { value: { now: () => time } });
     load();
     const paint = () => new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
     const main = list.parentElement!;
@@ -112,15 +114,17 @@ test('short history shelves pace their first continuation and give reverse scrol
     main.dispatchEvent(new view.Event('scroll') as unknown as Event);
     await paint();
     expect(calls).toHaveLength(1);
+    time = 16;
     main.scrollTop = 100;
     main.dispatchEvent(new view.Event('scroll') as unknown as Event);
     await paint();
     expect(calls).toHaveLength(1);
+    time = 110;
     await paint();
     expect(calls).toHaveLength(2);
     await view.happyDOM.waitUntilComplete();
-    expect(calls.length).toBeLessThan(20);
-    expect(Math.max(...calls.map(c => c.count))).toBeLessThanOrEqual(8);
+    expect(calls.length).toBeLessThan(25);
+    expect(Math.max(...calls.map(c => c.count))).toBeLessThanOrEqual(4);
     expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(60);
     expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
   } finally { await view.happyDOM.close(); }
@@ -243,5 +247,41 @@ test('a short history day only groups its tracks after the last batch', async ()
     list.removeAttribute('data-ytmd-loading-tracks');
     updateTrackGroup(list, group);
     expect(list.getAttribute(group)).toBe('672');
+  } finally { await view.happyDOM.close(); }
+});
+
+test('batch sizing includes style and layout after the native call and never stalls', () => {
+  expect(nextTrackBatch(2, 15.6)).toBe(3);
+  expect(nextTrackBatch(4, 8)).toBe(4);
+  expect(nextTrackBatch(2, 33)).toBe(2);
+  expect(nextTrackBatch(3, 79)).toBe(2);
+  expect(nextTrackBatch(2, 200)).toBe(2);
+});
+
+test('continuous scrolling yields to input but cannot starve the next page', async () => {
+  const { view, list, calls, load } = fixture();
+  try {
+    let time = 0;
+    Object.defineProperty(view, 'performance', { value: { now: () => time } });
+    const main = list.parentElement!;
+    Object.defineProperty(main, 'scrollTop', { value: 500, writable: true });
+    const scroll = async (delta: number) => {
+      time += 16;
+      main.scrollTop += delta;
+      main.dispatchEvent(new view.Event('scroll') as unknown as Event);
+      await new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
+    };
+    load();
+    await scroll(20);
+    await scroll(20);
+    expect(calls.map(c => c.count)).toEqual([1, 1]);
+    for (let i = 0; i < 14; i++) await scroll(-10);
+    expect(calls).toHaveLength(2);
+    await scroll(-10);
+    expect(calls.map(c => c.count)).toEqual([1, 1, 1]);
+    time += 100;
+    await view.happyDOM.waitUntilComplete();
+    expect(calls.reduce((n, c) => n + c.count, 0)).toBe(60);
+    expect(calls.filter(c => c.events)).toHaveLength(1);
   } finally { await view.happyDOM.close(); }
 });

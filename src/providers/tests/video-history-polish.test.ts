@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
 import { polishHistoryShelf } from '../history-polish';
-import { isVisualPlayback } from '../video-presentation';
+import { isVisualPlayback, syncTitleBarFullscreen } from '../video-presentation';
 import type { MusicPlayer } from '@/types/music-player';
 
 import { formatHistoryDate } from '../history-dates';
@@ -64,4 +64,32 @@ test('visible custom video works despite ATV preference; hidden and audio-only c
   doc.getElementById('song-video')!.style.display = 'block';
   musicVideoType = 'MUSIC_VIDEO_TYPE_ATV';
   expect(isVisualPlayback(doc, api)).toBe(false);
+});
+
+test('only the current fullscreen player hides the title bar across navigation', async () => {
+  const view = new Window();
+  try {
+    const doc = view.document as unknown as Document;
+    doc.body.innerHTML = '<ytmusic-app><ytmusic-player></ytmusic-player></ytmusic-app>';
+    const player = doc.querySelector('ytmusic-player')!;
+    const app = player.parentElement!;
+    const flag = 'data-ytmd-fullscreen';
+    let previous = syncTitleBarFullscreen(null, player);
+    expect(app.hasAttribute(flag)).toBe(false);
+    player.setAttribute('player-ui-state', 'FULLSCREEN');
+    previous = syncTitleBarFullscreen(previous, player);
+    expect(app.hasAttribute(flag)).toBe(true);
+    player.setAttribute('player-ui-state', 'PLAYER_PAGE_OPEN');
+    previous = syncTitleBarFullscreen(previous, player);
+    expect(app.hasAttribute(flag)).toBe(false);
+    player.setAttribute('player-ui-state', 'FULLSCREEN');
+    previous = syncTitleBarFullscreen(previous, player);
+    const replacement = app.cloneNode(true) as Element;
+    app.replaceWith(replacement);
+    previous = syncTitleBarFullscreen(previous, replacement.firstElementChild);
+    expect(app.hasAttribute(flag)).toBe(false);
+    expect(replacement.hasAttribute(flag)).toBe(true);
+    syncTitleBarFullscreen(previous, null);
+    expect(replacement.hasAttribute(flag)).toBe(false);
+  } finally { await view.happyDOM.close(); }
 });

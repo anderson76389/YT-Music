@@ -18,9 +18,10 @@ const marker = 'ytmusic-continuation-item-renderer';
 
 export function paceContinuations(list: Element): void {
   const view = list.ownerDocument.defaultView;
-  const scheduler = (view as (Window & { scheduler?: { yield(): Promise<void> } }) | null)?.scheduler;
-  if (!view || typeof scheduler?.yield !== 'function') return;
-  const yieldToBrowser = scheduler.yield.bind(scheduler);
+  if (!view?.requestAnimationFrame) return;
+  const request = view.requestAnimationFrame.bind(view);
+  const ElementClass = view.Element;
+  const cancelFrame = view.cancelAnimationFrame.bind(view);
   const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
   const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
   if (!controller || hooked.has(controller) ||
@@ -61,6 +62,22 @@ export function paceContinuations(list: Element): void {
     for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
     let index = change.index;
     let active = true;
+    let frame: number | undefined;
+    let movingBack = false;
+    let lastSurface: Element | undefined;
+    let previousTop = 0;
+    // Only track the scroll port containing this batch. The queue and guide
+    // must not change its cadence. No wheel interception or layout reads.
+    const onScroll = (event: Event) => {
+      const surface = event.target === list.ownerDocument
+        ? list.ownerDocument.scrollingElement
+        : event.target;
+      if (!(surface instanceof ElementClass) || !surface.contains(list)) return;
+      const top = surface.scrollTop;
+      movingBack = surface === lastSurface && top < previousTop;
+      lastSurface = surface;
+      previousTop = top;
+    };
     const showAll = () => {
       list.removeAttribute('data-ytmd-loading-tracks');
       list.ownerDocument.removeEventListener('keydown', showAll, true);
@@ -70,6 +87,8 @@ export function paceContinuations(list: Element): void {
       showAll();
       finish = undefined;
       active = false;
+      if (frame !== undefined) cancelFrame(frame);
+      list.ownerDocument.removeEventListener('scroll', onScroll, true);
       list.ownerDocument.removeEventListener('visibilitychange', drain);
     };
     const append = (flush: boolean) => {
@@ -94,12 +113,23 @@ export function paceContinuations(list: Element): void {
       if (this.data?.contents !== change.object) cancel();
       else append(true);
     };
+    let skipped = false;
     const next = () => {
+      frame = undefined;
       if (!active) return;
       if (this.data?.contents !== change.object) return cancel();
       if (!list.isConnected || list.ownerDocument.hidden) return drain();
-      append(false);
-      if (active) void yieldToBrowser().then(next, drain);
+      // scheduler.yield() can dispatch several expensive stamps before a
+      // paint. Cap this at one per animation frame and leave alternate frames
+      // free during reverse scrolling, without starving the continuation.
+      if (movingBack && !skipped) {
+        skipped = true;
+      } else {
+        skipped = false;
+        append(false);
+      }
+      movingBack = false;
+      if (active) frame = request(next);
     };
     // Do not constrain keyboard navigation or leave rows hidden after load.
     if (!list.contains(list.ownerDocument.activeElement)) {
@@ -108,8 +138,14 @@ export function paceContinuations(list: Element): void {
       list.addEventListener('focusin', showAll);
     }
     finish = drain;
+    list.ownerDocument.addEventListener('scroll', onScroll, { passive: true, capture: true });
     list.ownerDocument.addEventListener('visibilitychange', drain);
-    next();
+    // Remove the old continuation immediately. Defer the second row to a
+    // separate paint even when the network reply ran just before vsync.
+    append(false);
+    if (active) frame = request(() => {
+      if (active) frame = request(next);
+    });
   }
 
   if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {

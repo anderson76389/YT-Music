@@ -1,16 +1,15 @@
 import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
+import { createTrackViewport } from '../browse-performance';
 import { paceContinuations } from '../track-pagination';
 
-function fixture() {
+function fixture(history = false) {
   const view = new Window();
   const doc = view.document as unknown as Document;
   doc.body.innerHTML = '<ytmusic-playlist-shelf-renderer><div><div id="contents"><ytmusic-responsive-list-item-renderer></ytmusic-responsive-list-item-renderer><ytmusic-continuation-item-renderer></ytmusic-continuation-item-renderer></div></div></ytmusic-playlist-shelf-renderer>';
   Object.defineProperty(doc, 'hidden', { value: false });
-  Object.defineProperty(view, 'scheduler', { value: {
-    yield: () => new Promise<void>(resolve => view.setTimeout(resolve, 0)),
-  } });
+
   const list = doc.querySelector('#contents')!;
   const host = doc.body.firstElementChild!;
   const song = (i: number) => ({ musicResponsiveListItemRenderer: { i } });
@@ -31,8 +30,16 @@ function fixture() {
     },
   };
   Object.assign(host, { polymerController: c });
-  paceContinuations(list);
-  paceContinuations(list);
+  if (history) {
+    const shelf = doc.createElement('ytmusic-shelf-renderer');
+    Object.assign(shelf, { polymerController: c });
+    shelf.append(list);
+    host.replaceWith(shelf);
+    createTrackViewport(doc).sync(list);
+  } else {
+    paceContinuations(list);
+    paceContinuations(list);
+  }
   const load = (delta = change) => c.stampDomArraySplices_('data.contents', 'contents', { indexSplices: [delta] });
   return { view, list, config, c, change, calls, load };
 }
@@ -91,5 +98,27 @@ test('keyboard navigation releases offscreen rows immediately during loading', a
     view.document.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Tab' }));
     expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
     await view.happyDOM.waitUntilComplete();
+  } finally { await view.happyDOM.close(); }
+});
+
+test('short history shelves pace their first continuation and give reverse scrolling a frame', async () => {
+  const { view, list, calls, load } = fixture(true);
+  try {
+    load();
+    const paint = () => new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
+    const main = list.parentElement!;
+    Object.defineProperty(main, 'scrollTop', { value: 200, writable: true });
+    main.dispatchEvent(new view.Event('scroll') as unknown as Event);
+    await paint();
+    expect(calls).toHaveLength(1);
+    main.scrollTop = 100;
+    main.dispatchEvent(new view.Event('scroll') as unknown as Event);
+    await paint();
+    expect(calls).toHaveLength(1);
+    await paint();
+    expect(calls).toHaveLength(2);
+    await view.happyDOM.waitUntilComplete();
+    expect(calls).toHaveLength(60);
+    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
   } finally { await view.happyDOM.close(); }
 });

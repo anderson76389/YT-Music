@@ -73,14 +73,18 @@ export function createTrackViewport(doc: Document) {
   };
   return {
     sync(list: Element) {
-      if (list.childElementCount <= MAX_LIST_ROWS) {
+      // A history day can start below the grouping threshold but already
+      // contain a continuation. Observe it before the first large append.
+      const continuing = list.lastElementChild?.localName === 'ytmusic-continuation-item-renderer';
+      if (list.childElementCount <= MAX_LIST_ROWS && !continuing &&
+          !list.hasAttribute('data-ytmd-loading-tracks')) {
         if (lists.has(list)) stop(list);
         return;
       }
+      if (continuing) paceContinuations(list);
       if (lists.has(list)) return;
       for (const row of list.children) register(row);
       lists.add(list);
-      paceContinuations(list);
     },
     changed(list: Element, record: MutationRecord) {
       if (!lists.has(list)) return;

@@ -1,4 +1,4 @@
-name: Mesurer la dépendance au nombre de lignes précédentes et au dernier enfant
+name: Mesurer sans interruption pagination réelle, première descente, remontée et clavier
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 2bac5a7d6ff871a95f46c19e9020fc7b5e3136b6
+          ref: f83575bb35400da80ca72a46885da0ea92c7424f
           persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
@@ -30,127 +30,6 @@ jobs:
           python -m pip install --disable-pip-version-check pillow==11.3.0
           python tools/generate_ytmusic_icons.py
           pnpm install --frozen-lockfile
-          @'
-          import { deferNewOverlay } from './track-rendering';
-          
-          // YouTube normally replaces one continuation marker with up to 100 tracks
-          // synchronously. Restrict pacing to that exact append on a verified shelf.
-          // All nodes, event handlers and menus are still created by the native stamper.
-          type Item = { musicResponsiveListItemRenderer?: unknown; continuationItemRenderer?: unknown };
-          type Change = { index: number; addedCount: number; object: Item[]; removed: Item[] };
-          type Changes = { indexSplices?: Change[] };
-          type Shelf = {
-            data?: { contents?: Item[] };
-            stampDom?: Record<string, { events?: boolean }>;
-            getStampContainer_?(key: string): Element;
-            stampDomArraySplices_(path: string, key: string, changes: Changes): unknown;
-          };
-          const hooked = new WeakSet<Shelf>();
-          const track = 'ytmusic-responsive-list-item-renderer';
-          const marker = 'ytmusic-continuation-item-renderer';
-          
-          export function paceContinuations(list: Element): void {
-            const view = list.ownerDocument.defaultView;
-            const scheduler = (view as (Window & { scheduler?: { yield(): Promise<void> } }) | null)?.scheduler;
-            if (!view || typeof scheduler?.yield !== 'function') return;
-            const yieldToBrowser = scheduler.yield.bind(scheduler);
-            const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
-            const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
-            if (!controller || hooked.has(controller) ||
-                typeof controller.getStampContainer_ !== 'function') return;
-            const original = controller.stampDomArraySplices_;
-            if (typeof original !== 'function' || original.length !== 3) return;
-            let finish: (() => void) | undefined;
-          
-            function stamp(this: Shelf, path: string, key: string, changes: Changes) {
-              const args = arguments;
-              const native = () => Reflect.apply(original, this, args);
-              if (this !== controller || path !== 'data.contents' || key !== 'contents') return native();
-              // Another native edit (sort, reorder or remove) needs a complete list.
-              finish?.();
-              if (args.length !== 3) return native();
-              const batch = changes?.indexSplices;
-              const change = batch?.[0];
-              const config = this.stampDom?.[path];
-              if (!change || batch?.length !== 1 || !Array.isArray(change.removed) ||
-                  change.removed.length !== 1 || !change.removed[0]?.continuationItemRenderer ||
-                  !Number.isInteger(change.index) || change.index < 1 ||
-                  !Number.isInteger(change.addedCount) || change.addedCount < 24 || change.addedCount > 128 ||
-                  !Array.isArray(change.object) || this.data?.contents !== change.object ||
-                  config?.events !== true || !Object.getOwnPropertyDescriptor(config, 'events')?.writable ||
-                  !list.isConnected || list.ownerDocument.hidden ||
-                  list.childElementCount !== change.index + 1 ||
-                  list.lastElementChild?.localName !== marker || list.firstElementChild?.localName !== track ||
-                  this.getStampContainer_?.(key) !== list) return native();
-          
-              const end = change.index + change.addedCount;
-              if (end !== change.object.length) return native();
-              const snapshot = change.object.slice();
-              for (let i = change.index; i < end; i++) {
-                if (!snapshot[i]?.musicResponsiveListItemRenderer &&
-                    !(i === end - 1 && snapshot[i]?.continuationItemRenderer)) return native();
-              }
-          
-              for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
-              let index = change.index;
-              let active = true;
-              const showAll = () => {
-                list.removeAttribute('data-ytmd-loading-tracks');
-                list.ownerDocument.removeEventListener('keydown', showAll, true);
-                list.removeEventListener('focusin', showAll);
-              };
-              const cancel = () => {
-                showAll();
-                finish = undefined;
-                active = false;
-                list.ownerDocument.removeEventListener('visibilitychange', drain);
-              };
-              const append = (flush: boolean) => {
-                const count = flush ? end - index : 1;
-                const part = { ...change, object: snapshot, index, addedCount: count,
-                  removed: index === change.index ? change.removed : [] };
-                index += count;
-                if (index === end) cancel();
-                const events = config.events;
-                try {
-                  config.events = index === end;
-                  original.call(this, path, key, { ...changes, indexSplices: [part] });
-                } catch (error) {
-                  cancel();
-                  throw error;
-                } finally {
-                  config.events = events;
-                }
-              };
-              const drain = () => {
-                if (!active) return;
-                if (this.data?.contents !== change.object) cancel();
-                else append(true);
-              };
-              const next = () => {
-                if (!active) return;
-                if (this.data?.contents !== change.object) return cancel();
-                if (!list.isConnected || list.ownerDocument.hidden) return drain();
-                append(false);
-                if(active)view!.requestAnimationFrame(next);
-              };
-              // Do not constrain keyboard navigation or leave rows hidden after load.
-              if (!list.contains(list.ownerDocument.activeElement)) {
-                list.setAttribute('data-ytmd-loading-tracks', '');
-                list.ownerDocument.addEventListener('keydown', showAll, true);
-                list.addEventListener('focusin', showAll);
-              }
-              finish = drain;
-              list.ownerDocument.addEventListener('visibilitychange', drain);
-              next();
-            }
-          
-            if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
-              value: stamp, writable: true, configurable: true,
-            })) hooked.add(controller);
-          }
-          
-          '@ | Set-Content src/providers/track-pagination.ts
           pnpm build
           pnpm exec electron-builder --win --dir --publish never
           @'
@@ -244,30 +123,9 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             const cdp=await ctx.newCDPSession(p);
-             await cdp.send('Performance.enable');
-             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
-             for(let i=0;i<4;i++){
-              const pre=await metrics();
-              await p.evaluate(({row,i})=>{
-                const list=document.querySelector(row).parentElement;
-                const observer=new MutationObserver(()=>{
-                  if(!list.hasAttribute('data-ytmd-loading-tracks'))return;
-                  observer.disconnect();
-                  const n=list.childElementCount-24;
-                  if(i===0){list.style.display='none';}
-                  if(i===1||i===2){
-                    const h=list.children[n].offsetTop-list.firstElementChild.offsetTop;
-                    for(let k=0;k<n;k++)list.children[k].style.setProperty('display','none','important');
-                    list.style.paddingTop=h+'px';
-                  }
-                  if(i>1){
-                    const el=document.createElement('div');el.className='sentinel';el.style.display='none';list.append(el);
-                  }
-                });
-                observer.observe(list,{attributes:true,attributeFilter:['data-ytmd-loading-tracks']})
-              },{row,i});
+             for(let i=0;i<5;i++){
               const before=await state();
+              if(!await p.locator('ytmusic-playlist-shelf-renderer #contents > ytmusic-continuation-item-renderer').count())break;
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
                 const base=list.childElementCount;let started,ended,prev=performance.now(),raf,marks=[],maxAdded=0,num=base;
@@ -284,17 +142,15 @@ jobs:
                   return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
                 };
               },row);
-              await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
+              await measure('pagination'+i,1,65,152);
               await p.waitForFunction(({row,initial})=>{
                 const list=document.querySelector(row).parentElement;
                 return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');
               },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
-              const post=await metrics();console.log('COST time',JSON.stringify(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>+(post[k]-pre[k]).toFixed(3))));
-              await p.evaluate(row=>{const list=document.querySelector(row).parentElement;list.style.removeProperty('display');list.style.removeProperty('padding-top');list.querySelector('.sentinel')?.remove();for(const el of list.children)if(el.style.display==='none')el.style.removeProperty('display')},row);
-              await sleep(600);
               const after=await state();
+              if(before.rows===after.rows)throw Error('continuation not loaded');
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
              const large=await state();
@@ -304,11 +160,12 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<1;k++){
+             for(let k=0;k<2;k++){
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);
              }
+             if((await checkRows()).wrongOrder!==0)throw Error('wrong order');
              console.log('END',JSON.stringify(await state()),JSON.stringify(await checkRows()));
              for(const i of [1,145]){
               const added=p.locator('ytmusic-playlist-shelf-renderer #contents > '+row).nth(i);
@@ -319,7 +176,7 @@ jobs:
               const action=added.locator('ytmusic-menu-renderer button:visible,ytmusic-menu-renderer tp-yt-paper-icon-button:visible').last();
               await action.focus({timeout:5000});
               await p.keyboard.press('Enter');
-              await sleep(750);
+              await p.locator('ytmusic-menu-popup-renderer:visible').first().waitFor({timeout:5000});
               console.log('STAMP', 'keyboard',i,JSON.stringify(await p.evaluate(()=>[document.activeElement?.localName,...[...document.querySelectorAll('ytmusic-popup-container *,[role=menu],tp-yt-iron-dropdown')].filter(e=>e.getBoundingClientRect().height>0).slice(0,12).map(e=>e.localName)])));
               await p.keyboard.press('Escape');
               await sleep(350);

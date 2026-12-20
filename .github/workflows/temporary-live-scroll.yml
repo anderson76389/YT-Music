@@ -69,17 +69,18 @@ jobs:
              await p.mouse.move(550,340);
              console.log('SAMPLE',await p.evaluate(()=>{let row=document.querySelector('ytmusic-responsive-list-item-renderer');return [row.closest('ytmusic-shelf-renderer,ytmusic-playlist-shelf-renderer')?.localName,row.getBoundingClientRect().height,row.parentElement.parentElement.localName,row.closest('ytmusic-section-list-renderer')?.localName,row.parentElement.id,getComputedStyle(row).contentVisibility,getComputedStyle(row.parentElement).contentVisibility]}));
              for(const [name,css] of Object.entries({
-                normal:'',
-                noBlur:'html body.transparent-background-color.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout#layout#layout #nav-bar-background,html body #layout#layout#layout #player-bar-background {backdrop-filter:none!important}',
-                autoNoBlur:'html body.transparent-background-color.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout#layout#layout #nav-bar-background,html body #layout#layout#layout #player-bar-background {backdrop-filter:none!important} ytmusic-responsive-list-item-renderer {content-visibility:auto!important;contain-intrinsic-block-size:auto 56px!important}',
-                windowed:'ytmusic-responsive-list-item-renderer {content-visibility:visible!important;contain-intrinsic-block-size:auto 56px!important} ytmusic-responsive-list-item-renderer[data-off] {content-visibility:hidden!important}',
+                noBlur:':root,body,#layout,#nav-bar-background {--ytmd-transparent-player-backdrop-blur:none!important}',
+                windowed:'ytmusic-responsive-list-item-renderer {content-visibility:visible!important;contain-intrinsic-block-size:auto 68px!important} ytmusic-responsive-list-item-renderer[data-off] {content-visibility:hidden!important}',
                 normalAgain:''
              })){
              console.log('CASE',name);
              const style=await p.addStyleTag({content:css||'/* baseline */'});
              if(name==='windowed')await p.evaluate(()=>{
               const io=window.liveIO=new IntersectionObserver(es=>es.forEach(e=>e.target.toggleAttribute('data-off',!e.isIntersecting)),{rootMargin:'350px 0px'});
-              document.querySelectorAll('ytmusic-responsive-list-item-renderer').forEach(row=>io.observe(row));
+              const seen=new WeakSet();
+              const update=()=>document.querySelectorAll('ytmusic-responsive-list-item-renderer').forEach(row=>{if(!seen.has(row)){seen.add(row);io.observe(row)}});
+              update(); window.watchMore=setInterval(update,200);
+             
              });
              await sleep(900);
              for(const direction of [1,-1]){
@@ -89,13 +90,13 @@ jobs:
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
                });
-               for(let i=0;i<12;i++){await p.mouse.wheel(0,direction*180);await sleep(24);
+               for(let i=0;i<(name==="windowed"?106:10);i++){await p.mouse.wheel(0,direction*180);await sleep(24);
                  if(i%5===4&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction)){await sleep(180);if(await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}}
                const m=await p.evaluate(()=>window.finishLive());
                console.log('MEASURE',JSON.stringify({...await state(),...m}));
                if(Math.abs(m.distance)<500)throw Error('insufficient scroll');
              }
-             if(name==="windowed")await p.evaluate(()=>window.liveIO.disconnect());
+             if(name==="windowed")await p.evaluate(()=>{window.liveIO.disconnect();clearInterval(window.watchMore)});
              await style.evaluate(el=>el.remove());
              }
              return;

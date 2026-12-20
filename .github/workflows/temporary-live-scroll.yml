@@ -1,4 +1,4 @@
-name: Comparer les ajouts sans masquer les titres ni recalculer la barre de fenêtre
+name: Vérifier les quatre chargements, les commandes et la transparence sur le client Windows
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: f83575bb35400da80ca72a46885da0ea92c7424f
+          ref: b36ac631972fac40205f8b5465cd3c84e2e9521c
           persist-credentials: false
       - uses: pnpm/action-setup@v4
         with:
@@ -30,167 +30,6 @@ jobs:
           python -m pip install --disable-pip-version-check pillow==11.3.0
           python tools/generate_ytmusic_icons.py
           pnpm install --frozen-lockfile
-          @'
-          import { deferNewOverlay } from './track-rendering';
-
-          // YouTube normally replaces one continuation marker with up to 100 tracks
-          // synchronously. Restrict pacing to that exact append on a verified shelf.
-          // All nodes, event handlers and menus are still created by the native stamper.
-          type Item = { musicResponsiveListItemRenderer?: unknown; continuationItemRenderer?: unknown };
-          type Change = { index: number; addedCount: number; object: Item[]; removed: Item[] };
-          type Changes = { indexSplices?: Change[] };
-          type Shelf = {
-            data?: { contents?: Item[] };
-            stampDom?: Record<string, { events?: boolean }>;
-            getStampContainer_?(key: string): Element;
-            stampDomArraySplices_(path: string, key: string, changes: Changes): unknown;
-          };
-          const hooked = new WeakSet<Shelf>();
-          const track = 'ytmusic-responsive-list-item-renderer';
-          const marker = 'ytmusic-continuation-item-renderer';
-
-          export function paceContinuations(list: Element): void {
-            const view = list.ownerDocument.defaultView;
-            if (!view?.requestAnimationFrame) return;
-            const request = view.requestAnimationFrame.bind(view);
-            const ElementClass = view.Element;
-            const cancelFrame = view.cancelAnimationFrame.bind(view);
-            const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
-            const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
-            if (!controller || hooked.has(controller) ||
-                typeof controller.getStampContainer_ !== 'function') return;
-            const original = controller.stampDomArraySplices_;
-            if (typeof original !== 'function' || original.length !== 3) return;
-            let finish: (() => void) | undefined;
-
-            function stamp(this: Shelf, path: string, key: string, changes: Changes) {
-              const args = arguments;
-              const native = () => Reflect.apply(original, this, args);
-              if (this !== controller || path !== 'data.contents' || key !== 'contents') return native();
-              // Another native edit (sort, reorder or remove) needs a complete list.
-              finish?.();
-              if (args.length !== 3) return native();
-              const batch = changes?.indexSplices;
-              const change = batch?.[0];
-              const config = this.stampDom?.[path];
-              if (!change || batch?.length !== 1 || !Array.isArray(change.removed) ||
-                  change.removed.length !== 1 || !change.removed[0]?.continuationItemRenderer ||
-                  !Number.isInteger(change.index) || change.index < 1 ||
-                  !Number.isInteger(change.addedCount) || change.addedCount < 24 || change.addedCount > 128 ||
-                  !Array.isArray(change.object) || this.data?.contents !== change.object ||
-                  config?.events !== true || !Object.getOwnPropertyDescriptor(config, 'events')?.writable ||
-                  !list.isConnected || list.ownerDocument.hidden ||
-                  list.childElementCount !== change.index + 1 ||
-                  list.lastElementChild?.localName !== marker || list.firstElementChild?.localName !== track ||
-                  this.getStampContainer_?.(key) !== list) return native();
-
-              const end = change.index + change.addedCount;
-              if (end !== change.object.length) return native();
-              const snapshot = change.object.slice();
-              for (let i = change.index; i < end; i++) {
-                if (!snapshot[i]?.musicResponsiveListItemRenderer &&
-                    !(i === end - 1 && snapshot[i]?.continuationItemRenderer)) return native();
-              }
-
-              for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
-              let index = change.index;
-              let active = true;
-              let frame: number | undefined;
-              let movingBack = false;
-              let lastSurface: Element | undefined;
-              let previousTop = 0;
-              // Only track the scroll port containing this batch. The queue and guide
-              // must not change its cadence. No wheel interception or layout reads.
-              const onScroll = (event: Event) => {
-                const surface = event.target === list.ownerDocument
-                  ? list.ownerDocument.scrollingElement
-                  : event.target;
-                if (!(surface instanceof ElementClass) || !surface.contains(list)) return;
-                const top = surface.scrollTop;
-                movingBack = surface === lastSurface && top < previousTop;
-                lastSurface = surface;
-                previousTop = top;
-              };
-              const showAll = () => {
-                list.removeAttribute('data-ytmd-loading-tracks');
-                list.ownerDocument.removeEventListener('keydown', showAll, true);
-                list.removeEventListener('focusin', showAll);
-              };
-              const cancel = () => {
-                showAll();
-                finish = undefined;
-                active = false;
-                if (frame !== undefined) cancelFrame(frame);
-                list.ownerDocument.removeEventListener('scroll', onScroll, true);
-                list.ownerDocument.removeEventListener('visibilitychange', drain);
-              };
-              const append = (flush: boolean) => {
-                const count = flush ? end - index : Math.min(end-index,change.index===100?1:change.index===200?4:change.index===300?8:12);
-                const part = { ...change, object: snapshot, index, addedCount: count,
-                  removed: index === change.index ? change.removed : [] };
-                index += count;
-                if (index === end) cancel();
-                const events = config.events;
-                try {
-                  config.events = index === end;
-                  original.call(this, path, key, { ...changes, indexSplices: [part] });
-                } catch (error) {
-                  cancel();
-                  throw error;
-                } finally {
-                  config.events = events;
-                }
-              };
-              const drain = () => {
-                if (!active) return;
-                if (this.data?.contents !== change.object) cancel();
-                else append(true);
-              };
-              let skipped = false;
-              const next = () => {
-                frame = undefined;
-                if (!active) return;
-                if (this.data?.contents !== change.object) return cancel();
-                if (!list.isConnected || list.ownerDocument.hidden) return drain();
-                // scheduler.yield() can dispatch several expensive stamps before a
-                // paint. Cap this at one per animation frame and leave alternate frames
-                // free during reverse scrolling, without starving the continuation.
-                if (movingBack && !skipped) {
-                  skipped = true;
-                } else {
-                  skipped = false;
-                  append(false);
-                }
-                movingBack = false;
-                if (active) frame = request(next);
-              };
-              // Do not constrain keyboard navigation or leave rows hidden after load.
-              if (!list.contains(list.ownerDocument.activeElement)) {
-                list.setAttribute('data-ytmd-loading-tracks', '');
-                list.ownerDocument.addEventListener('keydown', showAll, true);
-                list.addEventListener('focusin', showAll);
-              }
-              finish = drain;
-              list.ownerDocument.addEventListener('scroll', onScroll, { passive: true, capture: true });
-              list.ownerDocument.addEventListener('visibilitychange', drain);
-              // Remove the old continuation immediately. Defer the second row to a
-              // separate paint even when the network reply ran just before vsync.
-              append(false);
-              if (active) frame = request(() => {
-                if (active) frame = request(next);
-              });
-            }
-
-            if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
-              value: stamp, writable: true, configurable: true,
-            })) hooked.add(controller);
-          }
-
-          '@ | Set-Content src/providers/track-pagination.ts
-          $path='src/plugins/in-app-menu/renderer/TitleBar.tsx'
-          (Get-Content $path -Raw).Replace("ytmusic-app:has(ytmusic-player[player-ui-state='FULLSCREEN'])","ytmusic-app[data-ytmd-fullscreen]") | Set-Content $path
-          $path='src/music-player.css'
-          (Get-Content $path -Raw).Replace('#contents[data-ytmd-loading-tracks]', '#contents[data-ytmd-legacy-test]') | Set-Content $path
           pnpm build
           pnpm exec electron-builder --win --dir --publish never
           @'
@@ -223,7 +62,7 @@ jobs:
            const bar=document.querySelector('#nav-bar-background');
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
            const l=window.liveTarget=targets[0];
-           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox')}});
+           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>1).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox')}});
            await sleep(4500);
            console.log('ENTRY',JSON.stringify(await state()));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
@@ -311,7 +150,10 @@ jobs:
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
               const after=await state();
-              if(before.rows===after.rows)throw Error('continuation not loaded');
+              const checked=await checkRows();
+              const size=await p.evaluate(row=>document.querySelector(row).closest('ytmusic-playlist-shelf-renderer').polymerController.data.contents.filter(it=>it.musicResponsiveListItemRenderer).length,row);
+              console.log('ORDER',i,size,checked.n,checked.wrongOrder);
+              if(before.rows===after.rows||checked.n!==size||checked.wrongOrder!==0||await p.locator('[data-ytmd-loading-tracks]').count())throw Error('invalid continuation');
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
              const large=await state();
@@ -321,7 +163,7 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<1;k++){
+             for(let k=0;k<2;k++){
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);
@@ -350,6 +192,13 @@ jobs:
               const overlay=el.querySelector('ytmusic-item-thumbnail-overlay-renderer');
               return {menu:!!menu,link:!!title,overlay:!!overlay};
              },row));
+             await p.goBack({waitUntil:'domcontentloaded'});
+             await sleep(1800);
+             console.log('NAV_BACK',new URL(p.url()).pathname,await p.locator('[data-ytmd-loading-tracks]').count());
+             await p.goForward({waitUntil:'domcontentloaded'});
+             await sleep(4200);
+             console.log('NAV_FORWARD',new URL(p.url()).pathname,await checkRows());
+             if((await checkRows()).wrongOrder!==0||(await checkRows()).n<70)throw Error('navigation');
              return;
            }
            throw Error('no scrollable list');

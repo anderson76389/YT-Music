@@ -47,7 +47,10 @@ export async function checkBrowse(page) {
     }, { route, type });
     assert.equal(await panel.evaluate(el => el.getBoundingClientRect().bottom), 900);
     if (type === 'carousel') {
-      assert.equal(await panel.locator('[data-ytmd-carousel-height]').count(), 80);
+      const shelves = panel.locator('ytmusic-carousel-shelf-renderer');
+      assert.equal(await shelves.count(), 80);
+      assert.ok(await shelves.evaluateAll(nodes => nodes.every(node =>
+        getComputedStyle(node).contentVisibility === 'visible' && node.getBoundingClientRect().height > 0)));
       const lastVisible = await panel.locator('ytmusic-carousel').first().evaluate(el => {
         el.scrollLeft = el.scrollWidth;
         return el.scrollLeft > 0 && el.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 1;
@@ -60,7 +63,7 @@ export async function checkBrowse(page) {
     }
     if (type === 'playlist') assert.equal(await panel.locator('[data-ytmd-list-height]').count(), 0);
     await page.mouse.move(600, 450);
-    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-ytmd-browse-scrolling'));
+    assert.equal(await page.locator('#nav-bar-background').evaluate(el => getComputedStyle(el).backdropFilter), 'blur(20px)');
     await page.evaluate(() => {
       const frames = [];
       let id;

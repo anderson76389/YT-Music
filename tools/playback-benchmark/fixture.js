@@ -90,14 +90,34 @@
   video.addEventListener('stalled',()=>stats.stalledEvents++);
   video.addEventListener('error',()=>stats.errors.push('media: '+(video.error?.message||video.error?.code)));
   video.addEventListener('ended',()=>{stats.unexpectedStops++;emit('onStateChange',state())});
-  const shelf=document.querySelector('#shelf'), fragment=document.createDocumentFragment();
-  for(let i=0;i<1000;i++){
-    const row=document.createElement('ytmusic-responsive-list-item-renderer');
-    const art=document.createElement('span');art.className='art';
-    const title=document.createElement('span');title.textContent='Piste de bibliothèque '+(i+1);
-    row.append(art,title);fragment.append(row);
-  }
-  shelf.append(fragment);
+  const shelf=document.querySelector('#shelf');
+  const cover=document.createElement('canvas');
+  cover.width=cover.height=64;
+  let trackNumber=0;
+  const appendDay=day=>{
+    const group=day===0?shelf:shelf.cloneNode(false);
+    if(day!==0){
+      group.removeAttribute('id');
+      const heading=document.createElement('h2');
+      heading.textContent='Il y a '+(day+2)+' jours';
+      group.append(heading);
+    }
+    const list=document.createElement('div');
+    list.id='contents';
+    const ctx=cover.getContext('2d');
+    ctx.fillStyle='hsl('+day*31+' 55% 40%)';
+    ctx.fillRect(0,0,64,64);
+    const src=cover.toDataURL();
+    for(let i=0;i<25;i++){
+      const row=document.createElement('ytmusic-responsive-list-item-renderer');
+      const art=new Image(44,44);art.className='art';art.src=src;
+      const title=document.createElement('span');title.textContent='Piste de bibliothèque '+(++trackNumber);
+      row.append(art,title);list.append(row);
+    }
+    group.append(list);
+    if(day!==0)shelf.parentElement.append(group);
+  };
+  for(let day=0;day<40;day++)appendDay(day);
   let monitoring=false,lastSample=null,expectedPlaying=false;
   setInterval(()=>{
     if(!monitoring)return;
@@ -119,10 +139,18 @@
   const snapshot=()=>({serial,readySerial,position:video.currentTime,paused:video.paused,readyState:video.readyState,volume:api.getVolume(),audioContext:context?.state??'absent',sourceCount,audioRms,decodedAudioBytes:video.webkitAudioDecodedByteCount??null,...structuredClone(stats)});
   const scroll=async(ms)=>{
     const panel=document.querySelector('#main-panel'),frames=[];
+    const groups=()=>panel.querySelectorAll('[data-ytmd-history-height]').length;
+    const initialGroups=groups();
+    let nextBatch=1,blur='';
     const begin=performance.now();let last=begin,first=panel.scrollTop,advanced=0;
     await new Promise(resolve=>{
       function tick(t){
         const dt=t-last;if(dt>0)frames.push(dt);last=t;
+        if(nextBatch<=2 && t-begin>nextBatch*ms/3){
+          appendDay(trackNumber/25);
+          nextBatch++;
+          blur=getComputedStyle(document.getElementById('nav-bar-background')).backdropFilter;
+        }
         if(panel.scrollTop>=panel.scrollHeight-panel.clientHeight-80)panel.scrollTop=0;
         const before=panel.scrollTop;panel.scrollTop+=24;advanced+=Math.abs(panel.scrollTop-before);
         if(t-begin<ms)requestAnimationFrame(tick);else resolve();
@@ -130,7 +158,7 @@
       requestAnimationFrame(tick);
     });
     const sorted=frames.toSorted((a,b)=>a-b);
-    return {durationMs:last-begin,frames:frames.length,fps:frames.length*1000/(last-begin),p50Ms:sorted[Math.floor(sorted.length*.5)],p95Ms:sorted[Math.floor(sorted.length*.95)],over33ms:frames.filter(x=>x>33.4).length,scrollPixels:advanced,firstScrollTop:first,finalScrollTop:panel.scrollTop};
+    return {initialGroups,finalGroups:groups(),blur,durationMs:last-begin,frames:frames.length,fps:frames.length*1000/(last-begin),p50Ms:sorted[Math.floor(sorted.length*.5)],p95Ms:sorted[Math.floor(sorted.length*.95)],over33ms:frames.filter(x=>x>33.4).length,scrollPixels:advanced,firstScrollTop:first,finalScrollTop:panel.scrollTop};
   };
   Object.assign(window,{bench:{
     begin:()=>startTrack(1), snapshot, scroll,

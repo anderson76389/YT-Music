@@ -12,9 +12,11 @@ export async function checkFastWheel(page) {
     ytmusic-responsive-list-item-renderer:hover ytmusic-item-thumbnail-overlay-renderer { opacity: 1 }
     h2 { margin: 0; height: 40px }
     #nav-bar-background { position: fixed; top: 0; width: 100%; height: 64px; z-index: 1 }
-    .glass #nav-bar-background { backdrop-filter: blur(8px) }
+    #layout[scrolled] #nav-bar-background { opacity: 0.6; background: black }
+    #layout[scrolled] #nav-bar-background::before { content: ''; background: black }
   ` });
   await page.evaluate(async () => {
+    await import('/src/plugins/transparent-player/style.css');
     const { setupHistoryPolish } = await import('/src/providers/history-polish.ts');
     history.pushState(null, '', '/history');
     document.body.innerHTML = `<ytmusic-app-layout id="layout"><div id="nav-bar-background"></div>
@@ -67,7 +69,11 @@ export async function checkFastWheel(page) {
     .find(metric => metric.name === 'TaskDuration').value * 1000;
   await page.mouse.move(450, 450);
   for (const glass of [false, true]) {
-    await page.evaluate(enabled => document.body.classList.toggle('glass', enabled), glass);
+    await page.evaluate(enabled => {
+      for (const name of ['transparent-background-color', 'transparent-player-backdrop-filter', 'transparent-player', 'ytmd-inline-menu']) {
+        document.body.classList.toggle(name, enabled);
+      }
+    }, glass);
     await page.waitForFunction(() => document.querySelector('ytmusic-shelf-renderer:last-child h2').textContent === 'Hier');
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const start = await taskMs();
@@ -96,9 +102,30 @@ export async function checkFastWheel(page) {
   }
   // Check effects separately so style reads don't distort the measurements.
   assert.equal(await page.evaluate(() => {
-    document.getElementById('layout').dispatchEvent(new Event('scroll'));
-    return getComputedStyle(document.getElementById('nav-bar-background')).backdropFilter;
-  }), 'none');
+    const layout = document.getElementById('layout');
+    layout.setAttribute('scrolled', '');
+    layout.dispatchEvent(new Event('scroll'));
+    const bar = document.getElementById('nav-bar-background');
+    const style = getComputedStyle(bar);
+    return [style.backdropFilter, style.opacity, style.backgroundColor, getComputedStyle(bar, '::before').backgroundColor].join('|');
+  }), 'blur(8px)|1|rgba(0, 0, 0, 0)|rgba(0, 0, 0, 0)');
+  await page.evaluate(async () => {
+    await import('/src/plugins/blur-nav-bar/style.css');
+    const section = document.querySelector('ytmusic-section-list-renderer');
+    const replacement = document.createElement('ytmusic-section-list-renderer');
+    replacement.innerHTML = '<ytmusic-shelf-renderer><div id="header" class="ytmusic-item-section-renderer"></div><div id="contents"></div></ytmusic-shelf-renderer>';
+    section.replaceWith(replacement);
+  });
+  await page.evaluate(() => {
+    document.querySelector('#header').innerHTML = '<h2>Today</h2>';
+    document.querySelector('#contents').innerHTML = '<ytmusic-responsive-list-item-renderer></ytmusic-responsive-list-item-renderer>'.repeat(3);
+  });
+  await page.waitForFunction(() => document.querySelector('#header h2').textContent === 'Aujourd’hui' &&
+    document.querySelector('#contents').getAttribute('data-ytmd-history-height') === '168');
+  assert.deepEqual(await page.locator('#header').evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundColor, style.backdropFilter];
+  }), ['rgba(0, 0, 0, 0)', 'none']);
   await cdp.detach();
   await page.evaluate(() => window.stopHistory());
 }

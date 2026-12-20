@@ -97,7 +97,7 @@ test('history groups only small track lists and leaves pagination and large days
   }
 });
 
-test('only history scrolling defers dates and leaving cancels pending work', async () => {
+test('scrolling keeps the surface stable, dates update on the next batch and leaving cancels work', async () => {
   const view = new Window({ url: 'https://music.youtube.com/history' });
   const doc = view.document as unknown as Document;
   doc.body.innerHTML = `
@@ -116,23 +116,26 @@ test('only history scrolling defers dates and leaving cancels pending work', asy
     expect(doc.documentElement.hasAttribute(marker)).toBe(false);
     scroll('main');
     scroll('main');
-    expect(doc.documentElement.hasAttribute(marker)).toBe(true);
+    expect(doc.documentElement.hasAttribute(marker)).toBe(false);
     const heading = doc.querySelector('h2')!;
     heading.textContent = 'Yesterday';
-    await new Promise<void>((resolve) => view.requestAnimationFrame(() => resolve()));
-    expect(heading.textContent).toBe('Yesterday');
+    scroll('main');
+    expect(doc.documentElement.hasAttribute(marker)).toBe(false);
     await view.happyDOM.waitUntilComplete();
     expect(heading.textContent).toBe('Hier');
     expect(doc.documentElement.hasAttribute(marker)).toBe(false);
 
+    heading.textContent = 'Today';
     scroll('main');
     view.history.pushState(null, '', '/library');
     view.dispatchEvent(new view.Event('yt-navigate-finish'));
     scroll('main');
     expect(doc.documentElement.hasAttribute(marker)).toBe(false);
-    heading.textContent = 'Today';
     await view.happyDOM.waitUntilComplete();
     expect(heading.textContent).toBe('Today');
+    heading.textContent = 'Yesterday';
+    await view.happyDOM.waitUntilComplete();
+    expect(heading.textContent).toBe('Yesterday');
   } finally {
     stop();
     await view.happyDOM.close();

@@ -340,14 +340,6 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
   transform: translateZ(0);
 }
 
-/* Only while a large native continuation is being stamped, skip its distant
- * contents. Keep the existing row size and restore automatic visibility on
- * keyboard input, focus, completion or cancellation. */
-ytmusic-section-list-renderer #contents[data-ytmd-loading-tracks] >
-  ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within) {
-  content-visibility: hidden;
-}
-
 /* The two-column desktop playlist has 68px rows plus external spacing. */
 ytmusic-section-list-renderer ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer[is-playlist-detail-page] {
   contain-intrinsic-block-size: auto 68px;

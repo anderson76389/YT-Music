@@ -71,10 +71,13 @@ export async function checkBrowse(page) {
       assert.equal(await panel.locator('[data-ytmd-list-height]').count(), 0);
       const tracks = panel.locator('ytmusic-responsive-list-item-renderer');
       assert.equal(initialHeight, 1500 * 76);
+      // A load must not hide distant songs from search or keyboard navigation.
+      await tracks.first().evaluate(el => el.parentElement.setAttribute('data-ytmd-loading-tracks', ''));
       assert.deepEqual(await tracks.last().evaluate(el => {
         const style = getComputedStyle(el);
         return [style.contentVisibility, style.containIntrinsicBlockSize, style.transform !== 'none'];
       }), ['auto', 'auto 68px', false]);
+      await tracks.first().evaluate(el => el.parentElement.removeAttribute('data-ytmd-loading-tracks'));
       await page.waitForFunction(() => document.querySelector('ytmusic-responsive-list-item-renderer')?.hasAttribute('data-ytmd-near'));
       assert.ok(await tracks.first().evaluate(el => getComputedStyle(el).transform !== 'none'));
       assert.ok(await panel.locator('[data-ytmd-near]').count() < 32);

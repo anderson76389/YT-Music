@@ -10,22 +10,25 @@ type Shelf = {
   data?: { contents?: Item[] };
   stampDom?: Record<string, { events?: boolean }>;
   getStampContainer_?(key: string): Element;
-  stampDomArraySplices_(path: string, key: string, changes: Changes): unknown;
+  stampDomArraySplices_: (this: Shelf, path: string, key: string, changes: Changes) => unknown;
 };
-const hooked = new WeakSet<Shelf>();
+const containers = new WeakMap<Shelf, Element>();
 const track = 'ytmusic-responsive-list-item-renderer';
 const marker = 'ytmusic-continuation-item-renderer';
 
-export function paceContinuations(list: Element): void {
-  const view = list.ownerDocument.defaultView;
+export function paceContinuations(initialList: Element): void {
+  const view = initialList.ownerDocument.defaultView;
   if (!view?.requestAnimationFrame) return;
   const request = view.requestAnimationFrame.bind(view);
   const ElementClass = view.Element;
   const cancelFrame = view.cancelAnimationFrame.bind(view);
-  const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
+  const host = initialList.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
   const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
-  if (!controller || hooked.has(controller) ||
-      typeof controller.getStampContainer_ !== 'function') return;
+  if (!controller || typeof controller.getStampContainer_ !== 'function') return;
+  if (containers.has(controller)) {
+    containers.set(controller, initialList);
+    return;
+  }
   const original = controller.stampDomArraySplices_;
   if (typeof original !== 'function' || original.length !== 3) return;
   let finish: (() => void) | undefined;
@@ -36,7 +39,8 @@ export function paceContinuations(list: Element): void {
     if (this !== controller || path !== 'data.contents' || key !== 'contents') return native();
     // Another native edit (sort, reorder or remove) needs a complete list.
     finish?.();
-    if (args.length !== 3) return native();
+    const list = containers.get(controller);
+    if (!list || args.length !== 3) return native();
     const batch = changes?.indexSplices;
     const change = batch?.[0];
     const config = this.stampDom?.[path];
@@ -63,7 +67,7 @@ export function paceContinuations(list: Element): void {
     let index = change.index;
     let active = true;
     let frame: number | undefined;
-    let movingBack = false;
+    let motion = 0;
     let lastSurface: Element | undefined;
     let previousTop = 0;
     // Only track the scroll port containing this batch. The queue and guide
@@ -74,25 +78,21 @@ export function paceContinuations(list: Element): void {
         : event.target;
       if (!(surface instanceof ElementClass) || !surface.contains(list)) return;
       const top = surface.scrollTop;
-      movingBack = surface === lastSurface && top < previousTop;
+      motion = surface === lastSurface ? Math.sign(top - previousTop) : 1;
       lastSurface = surface;
       previousTop = top;
     };
-    const showAll = () => {
-      list.removeAttribute('data-ytmd-loading-tracks');
-      list.ownerDocument.removeEventListener('keydown', showAll, true);
-      list.removeEventListener('focusin', showAll);
-    };
     const cancel = () => {
-      showAll();
+      list.removeAttribute('data-ytmd-loading-tracks');
       finish = undefined;
       active = false;
       if (frame !== undefined) cancelFrame(frame);
+      list.ownerDocument.removeEventListener('keydown', onKey, true);
       list.ownerDocument.removeEventListener('scroll', onScroll, true);
       list.ownerDocument.removeEventListener('visibilitychange', drain);
     };
-    const append = (flush: boolean) => {
-      const count = flush ? end - index : 1;
+    const append = (limit: number) => {
+      const count = Math.min(end - index, limit);
       const part = { ...change, object: snapshot, index, addedCount: count,
         removed: index === change.index ? change.removed : [] };
       index += count;
@@ -108,47 +108,56 @@ export function paceContinuations(list: Element): void {
         config.events = events;
       }
     };
+    const isCurrent = () => this.data?.contents === change.object && this.getStampContainer_?.(key) === list;
     const drain = () => {
       if (!active) return;
-      if (this.data?.contents !== change.object) cancel();
-      else append(true);
+      if (!isCurrent()) cancel();
+      else append(end - index);
+    };
+    // Chromium computes the destination for End and the find-in-page
+    // results from the current DOM. Finish this page before its default
+    // keyboard action. Leave text editing and unrelated controls alone.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || !list.isConnected) return;
+      const target = event.target;
+      if (target instanceof ElementClass && target.closest('input, textarea, select, [contenteditable]')) return;
+      if (target instanceof ElementClass && target !== list.ownerDocument.body &&
+          !list.contains(target) && !target.contains(list)) return;
+      if (event.key === 'End' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f')) drain();
+    };
+    const afterPaint = () => {
+      if (active) frame = request(next);
     };
     let skipped = false;
     const next = () => {
       frame = undefined;
       if (!active) return;
-      if (this.data?.contents !== change.object) return cancel();
+      if (!isCurrent()) return cancel();
       if (!list.isConnected || list.ownerDocument.hidden) return drain();
-      // scheduler.yield() can dispatch several expensive stamps before a
-      // paint. Cap this at one per animation frame and leave alternate frames
-      // free during reverse scrolling, without starving the continuation.
-      if (movingBack && !skipped) {
-        skipped = true;
-      } else {
-        skipped = false;
-        append(false);
-      }
-      movingBack = false;
-      if (active) frame = request(next);
+      // A stamp invalidates styles throughout the shelf. Amortize that
+      // cost over a few tracks, and leave the next paint free on wheel
+      // input. When moving away from the new music, yield first.
+      const yieldFrame = motion < 0 && !skipped;
+      const scrolling = motion !== 0;
+      motion = 0;
+      skipped = yieldFrame;
+      if (!yieldFrame) append(scrolling ? 4 : 8);
+      if (active) frame = request(scrolling && !yieldFrame ? afterPaint : next);
     };
-    // Do not constrain keyboard navigation or leave rows hidden after load.
-    if (!list.contains(list.ownerDocument.activeElement)) {
-      list.setAttribute('data-ytmd-loading-tracks', '');
-      list.ownerDocument.addEventListener('keydown', showAll, true);
-      list.addEventListener('focusin', showAll);
-    }
+    // This marker controls grouping only. Existing tracks remain available
+    // for pointer, keyboard, accessibility and find-in-page during a load.
+    list.setAttribute('data-ytmd-loading-tracks', '');
     finish = drain;
+    list.ownerDocument.addEventListener('keydown', onKey, true);
     list.ownerDocument.addEventListener('scroll', onScroll, { passive: true, capture: true });
     list.ownerDocument.addEventListener('visibilitychange', drain);
     // Remove the old continuation immediately. Defer the second row to a
     // separate paint even when the network reply ran just before vsync.
-    append(false);
-    if (active) frame = request(() => {
-      if (active) frame = request(next);
-    });
+    append(1);
+    if (active) frame = request(afterPaint);
   }
 
   if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
     value: stamp, writable: true, configurable: true,
-  })) hooked.add(controller);
+  })) containers.set(controller, initialList);
 }

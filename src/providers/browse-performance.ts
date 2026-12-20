@@ -15,6 +15,12 @@ export function updateTrackGroup(list: Element, marker: string): void {
   // subsequent batches. No per-track listeners or changes to the site data.
   const first = list.firstElementChild;
   if (first?.localName === TRACK) optimizeTrackRendering(first);
+  // A short history shelf can grow past the grouping threshold midway
+  // through a continuation. Keep one rendering mode until the final stamp.
+  if (list.hasAttribute('data-ytmd-loading-tracks')) {
+    if (list.hasAttribute(marker)) list.removeAttribute(marker);
+    return;
+  }
   let rows = 0;
   if (list.childElementCount <= MAX_LIST_ROWS + 2) {
     for (const child of list.children) {
@@ -26,7 +32,7 @@ export function updateTrackGroup(list: Element, marker: string): void {
     }
   }
   if (rows < 2 || rows > MAX_LIST_ROWS) {
-    list.removeAttribute(marker);
+    if (list.hasAttribute(marker)) list.removeAttribute(marker);
     return;
   }
   const estimate = String(rows * 56);

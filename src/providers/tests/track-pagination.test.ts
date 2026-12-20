@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
-import { createTrackViewport } from '../browse-performance';
+import { createTrackViewport, updateTrackGroup } from '../browse-performance';
 import { paceContinuations } from '../track-pagination';
 
 function fixture(history = false) {
@@ -90,14 +90,15 @@ test('mixed shelves and ordinary changes keep the native synchronous path', asyn
   } finally { await view.happyDOM.close(); }
 });
 
-test('keyboard navigation releases offscreen rows immediately during loading', async () => {
-  const { view, list, load } = fixture();
+test('Tab leaves the pending page active without forcing a synchronous flush', async () => {
+  const { view, list, calls, load } = fixture();
   try {
     load();
     expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(true);
     view.document.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'Tab' }));
-    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+    expect(calls).toHaveLength(1);
     await view.happyDOM.waitUntilComplete();
+    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
   } finally { await view.happyDOM.close(); }
 });
 
@@ -118,7 +119,129 @@ test('short history shelves pace their first continuation and give reverse scrol
     await paint();
     expect(calls).toHaveLength(2);
     await view.happyDOM.waitUntilComplete();
-    expect(calls).toHaveLength(60);
+    expect(calls.length).toBeLessThan(20);
+    expect(Math.max(...calls.map(c => c.count))).toBeLessThanOrEqual(8);
+    expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(60);
     expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('a same-array removal during pagination keeps the native DOM in order', async () => {
+  const view = new Window();
+  try {
+    const doc = view.document as unknown as Document;
+    Object.defineProperty(doc, 'hidden', { value: false });
+    const host = doc.createElement('ytmusic-playlist-shelf-renderer');
+    const list = doc.createElement('div');
+    host.append(list);
+    doc.body.append(host);
+    const track = 'ytmusic-responsive-list-item-renderer';
+    const more = 'ytmusic-continuation-item-renderer';
+    const rows = Array.from({ length: 76 }, (_, id) => ({ musicResponsiveListItemRenderer: { id } }));
+    const marker = { continuationItemRenderer: {} };
+    type Item = typeof rows[number] | typeof marker;
+    type Delta = { index: number; addedCount: number; object: Item[]; removed: Item[] };
+    const contents: Item[] = [rows[0], marker];
+    const make = (item: Item) => {
+      if ('continuationItemRenderer' in item) return doc.createElement(more);
+      const el = doc.createElement(track);
+      el.textContent = String(item.musicResponsiveListItemRenderer.id);
+      return el;
+    };
+    list.append(...contents.map(make));
+    const config = { events: true };
+    const finished: number[] = [];
+    const controller = {
+      data: { contents },
+      getStampContainer_: () => list,
+      stampDom: { 'data.contents': config },
+      stampDomArraySplices_(_path: string, _key: string, changes: { indexSplices: Delta[] }) {
+        for (const { index, removed, addedCount, object } of changes.indexSplices) {
+          for (const _ of removed) list.children[index].remove();
+          const anchor = list.children.item(index);
+          for (const item of object.slice(index, index + addedCount)) list.insertBefore(make(item), anchor);
+        }
+        if (config.events) finished.push(list.childElementCount);
+      },
+    };
+    Object.assign(host, { polymerController: controller });
+    paceContinuations(list);
+    const edit = (index: number, removeCount: number, ...items: Item[]) => {
+      const removed = contents.splice(index, removeCount, ...items);
+      controller.stampDomArraySplices_('data.contents', 'contents', {
+        indexSplices: [{ index, addedCount: items.length, removed, object: contents }],
+      });
+    };
+    edit(1, 1, ...rows.slice(1), marker);
+    expect(list.childElementCount).toBeLessThan(contents.length);
+    edit(50, 1);
+    edit(2, 2, rows[3], rows[2]);
+    await view.happyDOM.waitUntilComplete();
+    expect(finished).toEqual([77, 76, 76]);
+    expect(Array.from(list.children, el => el.textContent)).toEqual(contents.map(item => make(item).textContent));
+    expect(list.lastElementChild?.localName).toBe(more);
+    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('a whole-list keyboard command can reach the last result during a pending append', async () => {
+  const { view, list, calls, load } = fixture();
+  try {
+    load();
+    view.document.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'End', ctrlKey: true }));
+    expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(60);
+    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+    await view.happyDOM.waitUntilComplete();
+    expect(calls.filter(c => c.events)).toHaveLength(1);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('a replaced container cannot receive the old page even when its data is reused', async () => {
+  const { view, list, c, calls, load } = fixture();
+  try {
+    load();
+    const next = list.cloneNode(true) as Element;
+    next.removeAttribute('data-ytmd-loading-tracks');
+    list.replaceWith(next);
+    c.getStampContainer_ = () => next;
+    paceContinuations(next);
+    await view.happyDOM.waitUntilComplete();
+    expect(calls).toHaveLength(1);
+    expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+    load();
+    expect(next.hasAttribute('data-ytmd-loading-tracks')).toBe(true);
+    await view.happyDOM.waitUntilComplete();
+    expect(calls.filter(c => c.events)).toHaveLength(1);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('End in the search field and scrolling the queue do not flush a playlist', async () => {
+  const { view, calls, load } = fixture();
+  try {
+    const input = view.document.createElement('input');
+    const queue = view.document.createElement('ytmusic-player-queue');
+    view.document.body.append(input, queue);
+    load();
+    input.dispatchEvent(new view.KeyboardEvent('keydown', { bubbles: true, key: 'End' }));
+    queue.dispatchEvent(new view.Event('scroll'));
+    expect(calls).toHaveLength(1);
+    view.document.dispatchEvent(new view.KeyboardEvent('keydown', { key: 'f', ctrlKey: true }));
+    expect(calls.filter(c => c.events)).toHaveLength(1);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('a short history day only groups its tracks after the last batch', async () => {
+  const view = new Window();
+  try {
+    const doc = view.document as unknown as Document;
+    const list = doc.createElement('div');
+    list.innerHTML = '<ytmusic-responsive-list-item-renderer></ytmusic-responsive-list-item-renderer>'.repeat(12);
+    const group = 'data-ytmd-history-height';
+    list.setAttribute('data-ytmd-loading-tracks', '');
+    updateTrackGroup(list, group);
+    expect(list.hasAttribute(group)).toBe(false);
+    list.removeAttribute('data-ytmd-loading-tracks');
+    updateTrackGroup(list, group);
+    expect(list.getAttribute(group)).toBe('672');
   } finally { await view.happyDOM.close(); }
 });

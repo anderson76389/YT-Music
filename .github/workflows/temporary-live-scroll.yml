@@ -1,4 +1,4 @@
-name: Mesurer les coûts Polymer, les images et les pauses sur quatre lots
+name: Isoler les recalculs de style dans les listes natives
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -132,11 +132,7 @@ jobs:
                 if (this.data?.contents !== change.object) return cancel();
                 if (!list.isConnected || list.ownerDocument.hidden) return drain();
                 append(false);
-                if (!active) return;
-                if(change.index===100) void yieldToBrowser().then(next,drain);
-                else if(change.index===200)view!.requestAnimationFrame(next);
-                else if(change.index===300)view!.requestIdleCallback(()=>next(),{timeout:40});
-                else view!.requestAnimationFrame(()=>view!.setTimeout(next,1));
+                if(active)view!.requestAnimationFrame(next);
               };
               // Do not constrain keyboard navigation or leave rows hidden after load.
               if (!list.contains(list.ownerDocument.activeElement)) {
@@ -248,12 +244,24 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             const session=await ctx.newCDPSession(p);
-             await session.send('Profiler.enable');await session.send('Performance.enable');
-             const metrics=async()=>Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+             await p.evaluate(row=>{
+               window.fixed=()=>{
+                 const l=document.querySelector(row).parentElement;
+                 const h=l.getBoundingClientRect().height;
+                 l.style.cssText+=';contain:strict!important;height:'+(h+7600)+'px!important;';
+               };
+             },row);
+             const cdp=await ctx.newCDPSession(p);
+             await cdp.send('Performance.enable');
+             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+             let tr=[];
+             cdp.on('Tracing.dataCollected',({value})=>{for(const t of value)if(/UpdateLayoutTree|StyleRecalcInvalidationTracking|StyleResolver|ScheduleStyle|StyleInvalidator/.test(t.name)&&tr.length<250000)tr.push(t)});
              for(let i=0;i<4;i++){
               const pre=await metrics();
-              await session.send('Profiler.start');
+              if(i===1||i===3)await p.evaluate(()=>window.fixed());
+              if(i===1||i===3)await p.evaluate(row=>{const el=document.querySelector(row).parentElement;el.style.height='auto';el.style.contain='layout style paint';new MutationObserver((rs,obs)=>{if(!el.hasAttribute('data-ytmd-loading-tracks'))return;obs.disconnect();window.fixed()}).observe(el,{attributes:true,attributeFilter:['data-ytmd-loading-tracks']})},row);
+              if(i===0)await cdp.send('Tracing.start',{categories:'devtools.timeline,disabled-by-default-devtools.timeline.invalidationTracking',options:'recordContinuously'});
+          
               const before=await state();
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
@@ -278,21 +286,14 @@ jobs:
               },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
-              const {profile}=await session.send('Profiler.stop');
-              const end=await metrics();
-              const weights={},self={},names={},parents={};
-              for(const node of profile.nodes){
-                for(const cid of node.children||[])parents[cid]=node.id;
-                const f=node.callFrame;
-                const name=names[node.id]=(f.functionName||'?').slice(0,40)+'@'+(f.url.includes('youtube.com')?'yt':f.url.includes('renderer')?'app':'')+f.lineNumber;
-                self[name]=(self[name]||0)+(node.hitCount||0);
+              if(i===0){
+               const done=new Promise(r=>cdp.once('Tracing.tracingComplete',r));await cdp.send('Tracing.end');await done;
+               const counts={};for(const e of tr){const d=e.args.data||{};const k=[e.name,d.reason,d.nodeName?.slice(0,40),d.changedAttribute,d.extraData?.slice?.(0,32)].join('/');counts[k]=(counts[k]||0)+1}
+               console.log('TRACE',JSON.stringify(Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,24)));
+               console.log('TRACE',JSON.stringify(tr.filter(e=>e.name==='UpdateLayoutTree').sort((a,b)=>b.dur-a.dur).slice(0,3).map(e=>[e.dur,e.args.elementCount,e.args.beginData?.stackTrace?.slice(0,2).map(f=>f.functionName)])));
               }
-              for(const id of profile.samples){
-                let x=id;const seen=new Set();
-                while(x){const name=names[x];if(!seen.has(name))weights[name]=(weights[name]||0)+1;seen.add(name);x=parents[x]}
-              }
-              const top=obj=>Object.entries(obj).sort((a,b)=>b[1]-a[1]).slice(0,24);
-              console.log("PROFILE",JSON.stringify([Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(end[k]-pre[k]).toFixed(3)])),top(weights),top(self)]));
+              const post=await metrics();console.log('COST time',JSON.stringify(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>+(post[k]-pre[k]).toFixed(3))));
+              await p.evaluate(row=>document.querySelector(row).parentElement.removeAttribute('style'),row);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -303,7 +304,7 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<2;k++){
+             for(let k=0;k<1;k++){
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);

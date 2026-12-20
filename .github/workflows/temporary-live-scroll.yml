@@ -1,4 +1,4 @@
-name: Identifier les scripts actifs pendant le défilement natif après pagination
+name: Isoler la variante native utilisant la zone content et mesurer le temps des scripts
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -23,7 +23,7 @@ jobs:
           const { spawn,spawnSync }=require('node:child_process');
           const fs=require('node:fs'),path=require('node:path');
           const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-          async function run(glass){
+          async function run(glass,attempt){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
            const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
@@ -89,6 +89,7 @@ jobs:
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
              if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
              if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
+             if(v.surface!=='content'&&attempt<3)return false;
              await p.mouse.move(550,340);
              const row='ytmusic-responsive-list-item-renderer';
              const sample=()=>p.evaluate(row=>{
@@ -183,7 +184,7 @@ jobs:
            throw Error('no scrollable list');
            }finally{spawnSync('taskkill',['/PID',String(app.pid),'/T','/F']);}
           }
-          (async()=>{await run(true);process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
+          (async()=>{for(let a=0;a<4;a++){if(await run(true,a)!==false)break;await sleep(1300)}process.exit(0)})().catch(e=>{console.error(e.message.slice(0,100));process.exit(1)});
           '@ | Set-Content live.cjs
           node live.cjs
           

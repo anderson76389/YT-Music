@@ -1,4 +1,4 @@
-name: Diagnostiquer les sélecteurs qui invalident le style des titres déjà affichés
+name: Préparer les lignes natives dans un espace isolé et mesurer leur insertion
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -92,6 +92,11 @@ jobs:
               }
           
               for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
+              const stage = list.ownerDocument.createElement('div');
+              stage.style.display='none';
+              list.ownerDocument.body.append(stage);
+              for(let i=0;i<change.index;i++)stage.append(document.createElement('span'));
+              const container=this.getStampContainer_!;
               let index = change.index;
               let active = true;
               const showAll = () => {
@@ -101,12 +106,17 @@ jobs:
               };
               const cancel = () => {
                 showAll();
+                stage.remove();
                 finish = undefined;
                 active = false;
                 list.ownerDocument.removeEventListener('visibilitychange', drain);
               };
               const append = (flush: boolean) => {
                 const count = flush ? end - index : 1;
+                const direct=index===change.index||index+count===end;
+                if(index+count===end) {
+                  while(stage.children[change.index]) (list as any).moveBefore(stage.children[change.index],null);
+                }
                 const part = { ...change, object: snapshot, index, addedCount: count,
                   removed: index === change.index ? change.removed : [] };
                 index += count;
@@ -114,11 +124,13 @@ jobs:
                 const events = config.events;
                 try {
                   config.events = index === end;
+                  if(!direct)this.getStampContainer_=()=>stage;
                   original.call(this, path, key, { ...changes, indexSplices: [part] });
                 } catch (error) {
                   cancel();
                   throw error;
                 } finally {
+                  this.getStampContainer_=container;
                   config.events = events;
                 }
               };
@@ -244,22 +256,7 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             await p.evaluate(()=>{
-                const found=[];
-                const scan=sheet=>{let rules;try{rules=[...sheet.cssRules]}catch{return}
-                  for(const rule of rules){
-                    const sel=rule.selectorText||'';
-                    if(/:has\(|:nth-|:last-|:only-/.test(sel)&&/ytmusic-(app|section-list-renderer|responsive-list-item-renderer|playlist-shelf-renderer)/.test(sel))found.push(rule);
-                    if(rule.cssRules)scan(rule);
-                  }};
-                [...document.styleSheets,...document.adoptedStyleSheets].forEach(scan);
-                window.found=found;
-             });
-             console.log("CSS",JSON.stringify(await p.evaluate(()=>window.found.map(r=>r.selectorText.slice(0,200)).slice(0,60))));
              for(let i=0;i<4;i++){
-              await p.evaluate(i=>{
-               for(const rule of window.found){rule.prev??=rule.selectorText;rule.selectorText=(i===1||i===3||i===2&&rule.prev.includes(':has('))?'#not-matched-test-ytmd':rule.prev;}
-              },i);
               const before=await state();
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
@@ -284,7 +281,7 @@ jobs:
               },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
-              const after=await state();
+              console.log("STAMP",JSON.stringify(await checkRows()));const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
              const large=await state();

@@ -1,4 +1,4 @@
-name: Évaluer le découpage protégé des continuations et l’ordre des morceaux Windows
+name: Mesurer la préparation différée des boutons natifs pendant les ajouts progressifs
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -414,6 +414,70 @@ jobs:
           
           '@ | Set-Content src/providers/browse-performance.ts
           pnpm exec playwright test src/providers/tests/track-pagination.test.ts
+          @'
+          type TrackData = { badges?: unknown; flexColumns?: unknown; overlay?: unknown };
+          type TrackController = {
+            computeShouldAddPaddingToMenu(data: TrackData): boolean;
+            getMenu(): unknown;
+            computeHasThumbnailOverlay(data: TrackData, ready: boolean): boolean;
+            onPrescanVisible?(): void;
+          };
+          
+          const installed = new WeakSet<object>();
+          
+          function paddingCase(data: TrackData): 'plain' | 'explicit' | undefined {
+            if (!Array.isArray(data?.flexColumns)) return;
+            const badges = data.badges;
+            if (badges == null || (Array.isArray(badges) && !badges.length)) return 'plain';
+            if (!Array.isArray(badges) || badges.length !== 1) return;
+            const badge = badges[0] as { musicInlineBadgeRenderer?: { icon?: { iconType?: unknown } } } | undefined;
+            return badge?.musicInlineBadgeRenderer?.icon?.iconType === 'MUSIC_EXPLICIT_BADGE' ? 'explicit' : undefined;
+          }
+          
+          /** The native menu measures its width before checking for an RSS badge.
+           * Verify each common non-RSS case independently. Leave mixed badges,
+           * podcasts and unrecognized renderer shapes to the site. */
+          export function optimizeTrackRendering(row: Element): void {
+            if (row.localName !== 'ytmusic-responsive-list-item-renderer') return;
+            const controller = (row as Element & { polymerController?: TrackController }).polymerController;
+            if (!controller || typeof controller.getMenu !== 'function') return;
+            const proto = Object.getPrototypeOf(controller) as TrackController | null;
+            if (!proto || installed.has(proto)) return;
+            const key = 'computeShouldAddPaddingToMenu';
+            const descriptor = Object.getOwnPropertyDescriptor(proto, key);
+            if (!descriptor?.writable || typeof descriptor.value !== 'function' || descriptor.value.length !== 1) return;
+            const original: TrackController[typeof key] = descriptor.value;
+            const verified: Partial<Record<'plain' | 'explicit', boolean>> = {};
+            const fast = function (this: TrackController, data: TrackData) {
+              const kind = arguments.length === 1 ? paddingCase(data) : undefined;
+              if (!kind) return Reflect.apply(original, this, arguments);
+              if (verified[kind]) return false;
+              const result = original.call(this, data);
+              verified[kind] ??= result === false;
+              return result;
+            };
+            if (!Reflect.defineProperty(proto, key, { ...descriptor, value: fast })) return;
+            installed.add(proto);
+          
+            // Build the native cover button with the row, before it crosses the
+            // viewport. Never trigger onVisible, play media, or change view reporting.
+            const overlayKey = 'computeHasThumbnailOverlay';
+            const overlay = Object.getOwnPropertyDescriptor(proto, overlayKey);
+            if (typeof controller.onPrescanVisible !== 'function' || !overlay?.writable ||
+                typeof overlay.value !== 'function' || overlay.value.length !== 2) return;
+            const hasOverlay: TrackController[typeof overlayKey] = overlay.value;
+            Reflect.defineProperty(proto, overlayKey, {
+              ...overlay,
+              value(this: TrackController, data: TrackData, ready: boolean) {
+                if (!('ytmdDeferOverlay' in document.documentElement.dataset) && arguments.length === 2 && ready === false && data?.overlay && Array.isArray(data.flexColumns)) {
+                  return hasOverlay.call(this, data, true);
+                }
+                return Reflect.apply(hasOverlay, this, arguments);
+              },
+            });
+          }
+          
+          '@ | Set-Content src/providers/track-rendering.ts
           pnpm build
           pnpm exec electron-builder --win --dir --publish never
           @'
@@ -475,6 +539,7 @@ jobs:
                const c=items[0]?.closest('ytmusic-playlist-shelf-renderer')?.polymerController;
                return {n:items.length,overlays:items.filter(i=>i.hasAttribute('has-thumbnail-overlay')).length,wrongOrder:items.filter((el,i)=>el.polymerController?.data!==c?.data?.contents[i]?.musicResponsiveListItemRenderer).length,realCovers:items.filter(el=>el.querySelector('img')?.naturalWidth>1).length};
              },row);
+             await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within){content-visibility:hidden!important}'});
              console.log('STAMP',await p.evaluate(row=>Object.hasOwn(document.querySelector(row).closest("ytmusic-playlist-shelf-renderer").polymerController,"stampDomArraySplices_"),row));
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
@@ -508,8 +573,10 @@ jobs:
              await sleep(600);
              for(let i=0;i<4;i++){
               const before=await state();
+              await p.evaluate(()=>{document.documentElement.dataset.ytmdDeferOverlay='';window.stalls=[]});
               await measure('pagination'+i,1,65,152);
               await sleep(3400);
+              console.log("STAMP",JSON.stringify(await p.evaluate(()=>[window.stalls.length,window.stalls.sort((a,b)=>b-a).slice(0,6)])));
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }

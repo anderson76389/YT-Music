@@ -27,7 +27,7 @@ jobs:
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
            const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
-           for(const n of ['YT Music','yt-music','YT','profile']){
+           for(const n of ['YT Music Portable','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
              fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify(config));

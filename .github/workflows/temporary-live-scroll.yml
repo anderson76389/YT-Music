@@ -27,13 +27,13 @@ jobs:
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
            const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
-           for(const n of ['YT Music','yt-music']){
+           for(const n of ['YT Music','yt-music','YT','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
              fs.writeFileSync(path.join(dir,'config.json'),JSON.stringify(config));
            }
            const port=glass?9223:9224;
-           const app=spawn(path.resolve('YT-Music-Portable-Windows-x64.exe'),['--remote-debugging-port='+port,'--remote-debugging-address=127.0.0.1','--user-data-dir='+path.join(root,'YT Music')],{env:{...process.env,APPDATA:root},stdio:'ignore'});
+           const app=spawn(path.resolve('YT-Music-Portable-Windows-x64.exe'),['--remote-debugging-port='+port,'--remote-debugging-address=127.0.0.1','--user-data-dir='+path.join(root,'profile')],{env:{...process.env,APPDATA:root},stdio:'ignore'});
            try{
            let b;
            for(let i=0;i<100&&!b;i++){
@@ -44,10 +44,13 @@ jobs:
            for(let i=0;i<60&&!ctx.pages().some(p=>p.url().startsWith(base));i++)await sleep(500);
            const p=ctx.pages().find(p=>p.url().startsWith(base))||ctx.pages()[0];
            await p.bringToFront();
-           const state=()=>p.evaluate(()=>{const bar=document.querySelector('#nav-bar-background'),l=document.querySelector('#layout');
-           return {host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox'),empty:/Lorsque vous aurez|When you listen|History is empty/i.test(document.body.innerText)}});
+           const state=()=>p.evaluate(async ()=>{
+           const bar=document.querySelector('#nav-bar-background');
+           const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
+           const l=window.liveTarget=targets[0];
+           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>0).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox'),empty:/Lorsque vous aurez|When you listen|History is empty/i.test(document.body.innerText)}});
            await sleep(4500);
-           console.log('ENTRY',await state());
+           console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
            for(const route of ['/history','/playlist?list=PL4fGSI1pDJn6FIi2nlPbbaWV-DhWQQCaz','/search?q=daft+punk&sp=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D','/']){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
@@ -57,16 +60,16 @@ jobs:
              if(v.host!=='music.youtube.com'||v.consent)throw Error('navigation');
              if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
              if(v.height-v.screen<700||route!=='/'&&v.rows<10)continue;
-             await p.mouse.move(660,500);
+             await p.mouse.move(550,340);
              for(const direction of [1,-1]){
-               await p.evaluate(()=>{const l=document.querySelector('#layout'),g=[],start=l.scrollTop;
+               await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;
                  let prev=0,id;
                  function tick(t){if(prev)g.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
                  id=requestAnimationFrame(tick);
                  window.finishLive=()=>{cancelAnimationFrame(id);g.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:g.length,fps:1000*g.length/g.reduce((a,b)=>a+b,0),p95:g[Math.floor(.95*g.length)],max:g.at(-1),slow:g.filter(t=>t>33.4).length}};
                });
                for(let i=0;i<65;i++){await p.mouse.wheel(0,direction*90);await sleep(20);
-                 if(i%5===4&&await p.evaluate(dir=>{const el=document.querySelector('#layout');return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}
+                 if(i%5===4&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},direction))break;}
                const m=await p.evaluate(()=>window.finishLive());
                console.log('MEASURE',JSON.stringify({...await state(),...m}));
                if(Math.abs(m.distance)<500)throw Error('insufficient scroll');

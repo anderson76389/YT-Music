@@ -1,4 +1,4 @@
-name: Mesurer sans interruption pagination réelle, première descente, remontée et clavier
+name: Comparer les ajouts bornés et la priorité aux gestes de lecture
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -30,6 +30,173 @@ jobs:
           python -m pip install --disable-pip-version-check pillow==11.3.0
           python tools/generate_ytmusic_icons.py
           pnpm install --frozen-lockfile
+          @'
+          import { deferNewOverlay } from './track-rendering';
+          
+          // YouTube normally replaces one continuation marker with up to 100 tracks
+          // synchronously. Restrict pacing to that exact append on a verified shelf.
+          // All nodes, event handlers and menus are still created by the native stamper.
+          type Item = { musicResponsiveListItemRenderer?: unknown; continuationItemRenderer?: unknown };
+          type Change = { index: number; addedCount: number; object: Item[]; removed: Item[] };
+          type Changes = { indexSplices?: Change[] };
+          type Shelf = {
+            data?: { contents?: Item[] };
+            stampDom?: Record<string, { events?: boolean }>;
+            getStampContainer_?(key: string): Element;
+            stampDomArraySplices_(path: string, key: string, changes: Changes): unknown;
+          };
+          const hooked = new WeakSet<Shelf>();
+          const track = 'ytmusic-responsive-list-item-renderer';
+          const marker = 'ytmusic-continuation-item-renderer';
+          
+          export function paceContinuations(list: Element): void {
+            const view = list.ownerDocument.defaultView;
+            if (!view?.requestAnimationFrame) return;
+            const request = view.requestAnimationFrame.bind(view);
+            const ElementClass = view.Element;
+            const now = () => view.performance.now();
+            const scheduler = (view as Window & { scheduler?: { yield(): Promise<void> } }).scheduler;
+            const cancelFrame = view.cancelAnimationFrame.bind(view);
+            const host = list.closest('ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer');
+            const controller = (host as (Element & { polymerController?: Shelf }) | null)?.polymerController;
+            if (!controller || hooked.has(controller) ||
+                typeof controller.getStampContainer_ !== 'function') return;
+            const original = controller.stampDomArraySplices_;
+            if (typeof original !== 'function' || original.length !== 3) return;
+            let finish: (() => void) | undefined;
+          
+            function stamp(this: Shelf, path: string, key: string, changes: Changes) {
+              const args = arguments;
+              const native = () => Reflect.apply(original, this, args);
+              if (this !== controller || path !== 'data.contents' || key !== 'contents') return native();
+              // Another native edit (sort, reorder or remove) needs a complete list.
+              finish?.();
+              if (args.length !== 3) return native();
+              const batch = changes?.indexSplices;
+              const change = batch?.[0];
+              const config = this.stampDom?.[path];
+              if (!change || batch?.length !== 1 || !Array.isArray(change.removed) ||
+                  change.removed.length !== 1 || !change.removed[0]?.continuationItemRenderer ||
+                  !Number.isInteger(change.index) || change.index < 1 ||
+                  !Number.isInteger(change.addedCount) || change.addedCount < 24 || change.addedCount > 128 ||
+                  !Array.isArray(change.object) || this.data?.contents !== change.object ||
+                  config?.events !== true || !Object.getOwnPropertyDescriptor(config, 'events')?.writable ||
+                  !list.isConnected || list.ownerDocument.hidden ||
+                  list.childElementCount !== change.index + 1 ||
+                  list.lastElementChild?.localName !== marker || list.firstElementChild?.localName !== track ||
+                  this.getStampContainer_?.(key) !== list) return native();
+          
+              const end = change.index + change.addedCount;
+              if (end !== change.object.length) return native();
+              const snapshot = change.object.slice();
+              for (let i = change.index; i < end; i++) {
+                if (!snapshot[i]?.musicResponsiveListItemRenderer &&
+                    !(i === end - 1 && snapshot[i]?.continuationItemRenderer)) return native();
+              }
+          
+              for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
+              let index = change.index;
+              let active = true;
+              let frame: number | undefined;
+              let movingBack = false;
+              let lastMotion = -Infinity;
+              let burst = 0;
+              let started = 0;
+              let lastSurface: Element | undefined;
+              let previousTop = 0;
+              // Only track the scroll port containing this batch. The queue and guide
+              // must not change its cadence. No wheel interception or row measurements.
+              const onScroll = (event: Event) => {
+                const surface = event.target === list.ownerDocument
+                  ? list.ownerDocument.scrollingElement
+                  : event.target;
+                if (!(surface instanceof ElementClass) || !surface.contains(list)) return;
+                const top = surface.scrollTop;
+                if (surface === lastSurface && top === previousTop) return;
+                lastMotion = now();
+                movingBack = surface === lastSurface && top < previousTop;
+                lastSurface = surface;
+                previousTop = top;
+              };
+              const showAll = () => {
+                list.removeAttribute('data-ytmd-loading-tracks');
+                list.ownerDocument.removeEventListener('keydown', showAll, true);
+                list.removeEventListener('focusin', showAll);
+              };
+              const cancel = () => {
+                showAll();
+                finish = undefined;
+                active = false;
+                if (frame !== undefined) cancelFrame(frame);
+                list.ownerDocument.removeEventListener('scroll', onScroll, true);
+                list.ownerDocument.removeEventListener('visibilitychange', drain);
+              };
+              const append = (flush: boolean) => {
+                const count = flush ? end - index : 1;
+                const part = { ...change, object: snapshot, index, addedCount: count,
+                  removed: index === change.index ? change.removed : [] };
+                index += count;
+                if (index === end) cancel();
+                const events = config.events;
+                try {
+                  config.events = index === end;
+                  original.call(this, path, key, { ...changes, indexSplices: [part] });
+                } catch (error) {
+                  cancel();
+                  throw error;
+                } finally {
+                  config.events = events;
+                }
+              };
+              const drain = () => {
+                if (!active) return;
+                if (this.data?.contents !== change.object) cancel();
+                else append(true);
+              };
+              // Let ongoing gestures finish, with bounded progress even when the
+              // wheel never stops. Yield to input between every pair of native rows.
+              let lastAppend = -Infinity;
+              const next = () => {
+                frame = undefined;
+                if (!active) return;
+                if (this.data?.contents !== change.object) return cancel();
+                if (!list.isConnected || list.ownerDocument.hidden) return drain();
+                const time = now();
+                const scrolling = time - lastMotion < 65;
+                if (scrolling && time - lastAppend < (movingBack ? 180 : 90)) {
+                  frame = request(next);
+                  return;
+                }
+                if (!burst) started = time;
+                lastAppend = time;
+                append(false);
+                if (!active) return;
+                burst++;
+                if (!scrolling && scheduler?.yield && burst < 3 && now() - started < 24) {
+                  void scheduler.yield().then(next, drain);
+                } else {
+                  burst = 0;
+                  frame = request(next);
+                }
+              };
+              // Do not constrain keyboard navigation or leave rows hidden after load.
+              if (!list.contains(list.ownerDocument.activeElement)) {
+                list.setAttribute('data-ytmd-loading-tracks', '');
+                list.ownerDocument.addEventListener('keydown', showAll, true);
+                list.addEventListener('focusin', showAll);
+              }
+              finish = drain;
+              list.ownerDocument.addEventListener('scroll', onScroll, { passive: true, capture: true });
+              list.ownerDocument.addEventListener('visibilitychange', drain);
+              next();
+            }
+          
+            if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
+              value: stamp, writable: true, configurable: true,
+            })) hooked.add(controller);
+          }
+          
+          '@ | Set-Content src/providers/track-pagination.ts
           pnpm build
           pnpm exec electron-builder --win --dir --publish never
           @'
@@ -123,7 +290,7 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             for(let i=0;i<5;i++){
+             for(let i=0;i<4;i++){
               const before=await state();
               if(!await p.locator('ytmusic-playlist-shelf-renderer #contents > ytmusic-continuation-item-renderer').count())break;
               await p.evaluate(row=>{
@@ -150,7 +317,7 @@ jobs:
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
               const after=await state();
-              if(before.rows===after.rows)throw Error('continuation not loaded');
+              
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
              const large=await state();

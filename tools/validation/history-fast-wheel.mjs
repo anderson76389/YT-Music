@@ -109,10 +109,11 @@ export async function checkFastWheel(page) {
     const style = getComputedStyle(bar);
     return [style.backdropFilter, style.opacity, style.backgroundColor, getComputedStyle(bar, '::before').backgroundColor].join('|');
   }), 'blur(8px)|1|rgba(0, 0, 0, 0)|rgba(0, 0, 0, 0)');
-  await page.evaluate(() => {
+  await page.evaluate(async () => {
+    await import('/src/plugins/blur-nav-bar/style.css');
     const section = document.querySelector('ytmusic-section-list-renderer');
     const replacement = document.createElement('ytmusic-section-list-renderer');
-    replacement.innerHTML = '<ytmusic-shelf-renderer><div id="header"></div><div id="contents"></div></ytmusic-shelf-renderer>';
+    replacement.innerHTML = '<ytmusic-shelf-renderer><div id="header" class="ytmusic-item-section-renderer"></div><div id="contents"></div></ytmusic-shelf-renderer>';
     section.replaceWith(replacement);
   });
   await page.evaluate(() => {
@@ -121,6 +122,10 @@ export async function checkFastWheel(page) {
   });
   await page.waitForFunction(() => document.querySelector('#header h2').textContent === 'Aujourd’hui' &&
     document.querySelector('#contents').getAttribute('data-ytmd-history-height') === '168');
+  assert.deepEqual(await page.locator('#header').evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.backgroundColor, style.backdropFilter];
+  }), ['rgba(0, 0, 0, 0)', 'none']);
   await cdp.detach();
   await page.evaluate(() => window.stopHistory());
 }

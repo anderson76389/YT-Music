@@ -159,3 +159,10 @@ body.transparent-background-color ytmusic-app-layout#layout :is(#browse-page, yt
   background: none !important;
   box-shadow: none !important;
 }
+
+/* The optional blurred navigation plugin adds a second black strip to
+ * section headers. Keep only the shared navigation blur in glass mode. */
+body.transparent-background-color ytmusic-app-layout#layout #header.ytmusic-item-section-renderer {
+  background: transparent !important;
+  backdrop-filter: none !important;
+}

@@ -344,11 +344,6 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
     contain-intrinsic-block-size: auto attr(data-ytmd-list-height px);
   }
 
-  html:not([data-ytmd-history-page]) ytmusic-carousel-shelf-renderer[data-ytmd-carousel-height] {
-    content-visibility: auto;
-    contain-intrinsic-block-size: auto attr(data-ytmd-carousel-height px);
-  }
-
   html:not([data-ytmd-history-page]) #contents[data-ytmd-list-height] > ytmusic-responsive-list-item-renderer,
   html[data-ytmd-history-page] #contents[data-ytmd-history-height] > ytmusic-responsive-list-item-renderer {
     content-visibility: visible;
@@ -363,15 +358,6 @@ html :is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer, ytmusic-carous
   transition-duration: 0s !important;
 }
 
-/* Repainting the moving list through glass at every frame is expensive.
- * Only suspend the fixed surfaces, never menus, track artwork or the player. */
-html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body.transparent-player-backdrop-filter.ytmd-inline-menu ytmusic-app-layout#layout #nav-bar-background,
-html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body ytmusic-app-layout#layout :is(#nav-bar-background, #player-bar-background),
-html:is([data-ytmd-history-scrolling], [data-ytmd-browse-scrolling]) body #ytmd-title-bar-main-panel,
-html[data-ytmd-browse-scrolling] body.transparent-player-backdrop-filter #layout #search-page #tabs.stuck,
-html[data-ytmd-browse-scrolling] ytmusic-tabs.stuck {
-  backdrop-filter: none !important;
-}
 
 /* Expanded music videos: the control bar is an invisible hit area until
  * hovered or reached with the keyboard. No reflow or audio-player changes. */

@@ -9,7 +9,7 @@
     from var(--ytmd-transparent-player-transparency-color) r g b /
       var(--ytmd-transparent-player-opacity, 0.5)
   );
-  --ytmd-transparent-player-backdrop-blur: blur(20px);
+  --ytmd-transparent-player-backdrop-blur: blur(8px);
 }
 
 body.transparent-background-color {
@@ -37,7 +37,7 @@ body.transparent-player-backdrop-filter {
   }
 
   ytmusic-menu-popup-renderer {
-    backdrop-filter: var(--ytmd-transparent-player-backdrop-blur) !important;
+    backdrop-filter: blur(20px) !important;
   }
 
   #ytmd-title-bar-main-panel {
@@ -143,4 +143,19 @@ body.transparent-background-color ytmusic-app #guide-wrapper,
 body.transparent-background-color ytmusic-app #mini-guide-background {
   background: transparent !important;
   border: 0 !important;
+}
+
+/* Keep the same composited surface when YouTube toggles its scrolled state.
+ * Leave the expanded player and its video transitions alone. */
+body.transparent-background-color ytmusic-app-layout#layout:not([player-page-open]):not([player-ui-state='PLAYER_PAGE_OPEN']):not([player-ui-state='FULLSCREEN']) #nav-bar-background {
+  opacity: 1 !important;
+  transition: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+body.transparent-background-color ytmusic-app-layout#layout #nav-bar-background::before,
+body.transparent-background-color ytmusic-app-layout#layout #nav-bar-background::after,
+body.transparent-background-color ytmusic-app-layout#layout :is(#browse-page, ytmusic-browse-response) > :is(#background, .background-gradient) {
+  background: none !important;
+  box-shadow: none !important;
 }

@@ -94,7 +94,7 @@ try{
   });
   await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',ok)});
   serverURL='http://127.0.0.1:'+server.address().port+'/history';
-  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
+  const config={'window-size':{width:1280,height:800},'window-position':{x:0,y:0},'window-maximized':false,url:serverURL,options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,alwaysOnTop:true,disableHardwareAcceleration:false},plugins:{'transparent-player':{enabled:true,opacity:0.5},'in-app-menu':{enabled:true},'anti-pause':{enabled:true}}};
   for(const name of ['YT Music','yt-music']){const dir=join(appdata,name);mkdirSync(dir,{recursive:true});writeFileSync(join(dir,'config.json'),JSON.stringify(config));}
   try {
     await verifyPluginMenus(exe, root, serverURL, config);
@@ -223,6 +223,7 @@ try{
   phase('scroll_audio');const before=await snapshot();
   report.metrics.scroll=await page.evaluate(()=>window.bench.scroll(8000));
   const after=await snapshot();console.log('SCROLL '+JSON.stringify(report.metrics.scroll));
+  check('historique transparent et pagination',report.metrics.scroll.blur==='blur(8px)'&&report.metrics.scroll.initialGroups===40&&report.metrics.scroll.finalGroups===42);
   check('defilement reel pendant lecture',report.metrics.scroll.scrollPixels>2000&&after.position-before.position>6.5&&!after.paused);
   check('defilement a 60 FPS ou plus',report.metrics.scroll.fps>=60&&report.metrics.scroll.p95Ms<=20&&report.metrics.scroll.over33ms<=4);
   phase('switches');

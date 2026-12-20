@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
-import { updateTrackGroup } from '../browse-performance';
+import { prepareTrackRendering, updateTrackGroup } from '../browse-performance';
 import { optimizeTrackRendering } from '../track-rendering';
 
 function fixture(padding = false) {
@@ -71,4 +71,44 @@ test('prepares only native track overlays without reporting a view or mutating t
   expect(controller.computeHasThumbnailOverlay({ flexColumns: [] }, false)).toBe(false);
   expect(controller.computeHasThumbnailOverlay({ overlay: {} }, false)).toBe(false);
   expect(controller.prescans).toBe(0);
+});
+
+test('only a verified explicit badge skips the layout read, RSS and mixed badges stay native', () => {
+  const { row, Controller } = fixture();
+  const badge = (iconType: string) => ({ musicInlineBadgeRenderer: { icon: { iconType } } });
+  const explicit = badge('MUSIC_EXPLICIT_BADGE');
+  const rss = badge('RSS');
+  Controller.prototype.computeShouldAddPaddingToMenu = function (data) {
+    this.reads++;
+    return !!data.badges?.includes(rss);
+  };
+  optimizeTrackRendering(row);
+  const c = row.polymerController;
+  const check = (...badges: unknown[]) => c.computeShouldAddPaddingToMenu({ flexColumns: [{}], badges });
+  expect(check()).toBe(false);
+  expect(check(explicit)).toBe(false);
+  expect(c.reads).toBe(2);
+  expect(check(explicit)).toBe(false);
+  expect(c.reads).toBe(2);
+  expect(check(rss)).toBe(true);
+  expect(check(explicit, rss)).toBe(true);
+  expect(check(badge('OTHER'))).toBe(false);
+  expect(c.reads).toBe(5);
+});
+
+test('direct navigation prepares cover buttons before the first track connects', async () => {
+  const view = new Window();
+  const doc = view.document as unknown as Document;
+  const { Controller } = fixture();
+  const name = 'ytmusic-responsive-list-item-renderer';
+  prepareTrackRendering(doc);
+  class Track extends view.HTMLElement {
+    polymerController = new Controller();
+  }
+  view.customElements.define(name, Track);
+  await view.customElements.whenDefined(name);
+  const el = new Track();
+  expect(el.isConnected).toBe(false);
+  expect(el.polymerController.computeHasThumbnailOverlay({ flexColumns: [{}], overlay: {} }, false)).toBe(true);
+  expect(el.polymerController.prescans).toBe(0);
 });

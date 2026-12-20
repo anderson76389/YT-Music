@@ -40,18 +40,21 @@ const CAROUSEL = 'ytmusic-carousel-shelf-renderer';
 const ITEM = BROWSE_ITEMS + ', ' + CAROUSEL;
 const MARKER = 'data-ytmd-list-height';
 
-/** History has its own date/list controller. Elsewhere only watch the
- * active content, never the entire document or individual song attributes. */
-export function setupBrowsePerformance(doc: Document = document): () => void {
-  const view = doc.defaultView ?? window;
-  // Install before the first full playlist if the component initializes
-  // while detached. Otherwise updateTrackGroup uses the first live row.
-  void view.customElements.whenDefined(TRACK).then(() => {
+// Register before DOMContentLoaded. A direct playlist URL can already have
+// 100 populated rows by the time translations and plugins have loaded.
+export function prepareTrackRendering(doc: Document = document): void {
+  void doc.defaultView?.customElements.whenDefined(TRACK).then(() => {
     const row = doc.querySelector(TRACK) ?? doc.createElement(TRACK);
     optimizeTrackRendering(row);
   }).catch(() => {
     // Older versions only initialize Polymer when attached to a shelf.
   });
+}
+
+/** History has its own date/list controller. Elsewhere only watch the
+ * active content, never the entire document or individual song attributes. */
+export function setupBrowsePerformance(doc: Document = document): () => void {
+  const view = doc.defaultView ?? window;
   let root: Element | null = null;
   let frame: number | undefined;
   const lists = new Set<Element>();

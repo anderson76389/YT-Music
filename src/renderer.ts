@@ -21,7 +21,7 @@ import { startingPages } from './providers/extracted-data';
 import { setupSongInfo } from './providers/song-info-front';
 import { setupSidebarPolish } from './providers/sidebar-polish';
 import { setupToastDismiss } from './providers/toast-dismiss';
-import { setupBrowsePerformance } from './providers/browse-performance';
+import { prepareTrackRendering, setupBrowsePerformance } from './providers/browse-performance';
 import { setupHistoryPolish } from './providers/history-polish';
 import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
@@ -539,4 +539,5 @@ const initObserver = async () => {
   inspectPlayer();
 };
 
+prepareTrackRendering();
 initObserver().then(preload).then(main);

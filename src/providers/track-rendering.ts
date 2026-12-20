@@ -8,9 +8,18 @@ type TrackController = {
 
 const installed = new WeakSet<object>();
 
-/** YouTube measures menu width before checking whether a badge needs
- * padding. Avoid synchronous layout on every unbadged row in a continuation.
- * Keep the original calculation for badges and unknown renderer shapes. */
+function paddingCase(data: TrackData): 'plain' | 'explicit' | undefined {
+  if (!Array.isArray(data?.flexColumns)) return;
+  const badges = data.badges;
+  if (badges == null || (Array.isArray(badges) && !badges.length)) return 'plain';
+  if (!Array.isArray(badges) || badges.length !== 1) return;
+  const badge = badges[0] as { musicInlineBadgeRenderer?: { icon?: { iconType?: unknown } } } | undefined;
+  return badge?.musicInlineBadgeRenderer?.icon?.iconType === 'MUSIC_EXPLICIT_BADGE' ? 'explicit' : undefined;
+}
+
+/** The native menu measures its width before checking for an RSS badge.
+ * Verify each common non-RSS case independently. Leave mixed badges,
+ * podcasts and unrecognized renderer shapes to the site. */
 export function optimizeTrackRendering(row: Element): void {
   if (row.localName !== 'ytmusic-responsive-list-item-renderer') return;
   const controller = (row as Element & { polymerController?: TrackController }).polymerController;
@@ -21,16 +30,14 @@ export function optimizeTrackRendering(row: Element): void {
   const descriptor = Object.getOwnPropertyDescriptor(proto, key);
   if (!descriptor?.writable || typeof descriptor.value !== 'function' || descriptor.value.length !== 1) return;
   const original: TrackController[typeof key] = descriptor.value;
-  let verified: boolean | undefined;
+  const verified: Partial<Record<'plain' | 'explicit', boolean>> = {};
   const fast = function (this: TrackController, data: TrackData) {
-    if (arguments.length === 1 && Array.isArray(data?.flexColumns) &&
-        (data.badges == null || (Array.isArray(data.badges) && data.badges.length === 0))) {
-      if (verified) return false;
-      const result = original.call(this, data);
-      verified ??= result === false;
-      return result;
-    }
-    return Reflect.apply(original, this, arguments);
+    const kind = arguments.length === 1 ? paddingCase(data) : undefined;
+    if (!kind) return Reflect.apply(original, this, arguments);
+    if (verified[kind]) return false;
+    const result = original.call(this, data);
+    verified[kind] ??= result === false;
+    return result;
   };
   if (!Reflect.defineProperty(proto, key, { ...descriptor, value: fast })) return;
   installed.add(proto);

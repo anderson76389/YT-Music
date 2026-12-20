@@ -1,4 +1,4 @@
-name: Comparer les ajouts de morceaux en tâche de fond et les intervalles entre images
+name: Mesurer le coût par image des lignes hors champ et des ajouts unitaires
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -108,22 +108,26 @@ jobs:
                    const splice={...change,removed:index===change.index?change.removed:[],index,addedCount:count};
                    try{config.events=index+count===end?event:false;orig.call(this,a,b,{indexSplices:[splice]})}finally{config.events=event}
                    index+=count;
-                   if(index<end)scheduler.postTask(step,{priority:"background",delay:change.index===100?0:change.index===200?4:change.index===300?8:12});
+                   if(index<end)scheduler.yield().then(step);
                    else window.measureStamp.push([batch,Math.round(performance.now()-start),root.children.length]);
                  };
                  step();
                };
              },row);
+             await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within){content-visibility:hidden!important}'});
              await sleep(350);
+             const cdp=await ctx.newCDPSession(p);
+             await cdp.send('Performance.enable');
+             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.filter(m=>['LayoutDuration','RecalcStyleDuration','ScriptDuration','TaskDuration'].includes(m.name)).map(m=>[m.name,m.value]));
              console.log('STYLE',await sample(),await checkRows());
              await p.evaluate(()=>{
                window.stalls=[];
                new PerformanceObserver(entries=>{
-                for (const e of entries.getEntries()) if(e.duration>50)window.stalls.push(Math.round(e.duration));
+                for (const e of entries.getEntries()) if(e.duration>100)window.stalls.push(Math.round(e.duration));
                }).observe({type:'long-animation-frame'});
              });
              const measure=async(label,dir,count,step)=>{
-              const initial=await state();
+              const initial=await state(), costs=await metrics();
               await p.evaluate(()=>{
                 const l=window.liveTarget, gaps=[],start=l.scrollTop;
                 let prev=0,id;
@@ -138,6 +142,8 @@ jobs:
               await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
               const m=await p.evaluate(()=>window.stopLive());
               const v=await state();
+              const end=await metrics();
+              console.log('STAMP',label,Object.keys(end).map(k=>Math.round((end[k]-costs[k])*1000/m.n)),await p.locator('[data-ytmd-near]').count());
               console.log('REAL',JSON.stringify({label,from:initial.rows,to:v.rows,loaded:v.images,...m}));
               if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
               return m;
@@ -146,10 +152,9 @@ jobs:
              await measure('back',-1,36,144);
              await sleep(600);
              for(let i=0;i<4;i++){
-              const before=await state();await p.evaluate(()=>{window.stalls=[]});
+              const before=await state();
               await measure('pagination'+i,1,65,152);
-              await sleep(6000);
-              console.log("STAMP",JSON.stringify(await p.evaluate(()=>[window.measureStamp,window.stalls.length,window.stalls.sort((a,b)=>b-a).slice(0,6)])));
+              await sleep(3200);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
@@ -161,7 +166,8 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<1;k++){
+             for(let k=0;k<2;k++){
+              if(k===1)await p.addStyleTag({content:'ytmusic-playlist-shelf-renderer #contents > ytmusic-responsive-list-item-renderer:not([data-ytmd-near]):not(:focus-within){content-visibility:auto!important}'});
               const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
               await measure('down'+k,1,count,152);
               await measure('up'+k,-1,count+2,152);

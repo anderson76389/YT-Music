@@ -1,5 +1,6 @@
 import { BROWSE_ITEMS } from './relevant-mutations';
 import { isHistoryPath } from './sidebar-polish';
+import { optimizeTrackRendering } from './track-rendering';
 
 const TRACK = 'ytmusic-responsive-list-item-renderer';
 // One medium shelf replaces up to 64 independent display locks. Larger
@@ -9,6 +10,10 @@ const MAX_LIST_ROWS = 64;
 // Count only direct native rows. Never read layout, wrap children, or defer a
 // pagination sentinel. Keep unusually large shelves on the per-row CSS fallback.
 export function updateTrackGroup(list: Element, marker: string): void {
+  // One existing row is enough to recognize the native controller for
+  // subsequent batches. No per-track listeners or changes to the site data.
+  const first = list.firstElementChild;
+  if (first?.localName === TRACK) optimizeTrackRendering(first);
   let rows = 0;
   if (list.childElementCount <= MAX_LIST_ROWS + 2) {
     for (const child of list.children) {
@@ -39,6 +44,14 @@ const MARKER = 'data-ytmd-list-height';
  * active content, never the entire document or individual song attributes. */
 export function setupBrowsePerformance(doc: Document = document): () => void {
   const view = doc.defaultView ?? window;
+  // Install before the first full playlist if the component initializes
+  // while detached. Otherwise updateTrackGroup uses the first live row.
+  void view.customElements.whenDefined(TRACK).then(() => {
+    const row = doc.querySelector(TRACK) ?? doc.createElement(TRACK);
+    optimizeTrackRendering(row);
+  }).catch(() => {
+    // Older versions only initialize Polymer when attached to a shelf.
+  });
   let root: Element | null = null;
   let frame: number | undefined;
   const lists = new Set<Element>();

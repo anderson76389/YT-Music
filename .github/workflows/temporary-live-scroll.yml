@@ -26,7 +26,7 @@ jobs:
           async function run(glass){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
-           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'anti-pause':{enabled:false},'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
            for(const n of ['YT Music Portable','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
@@ -53,6 +53,24 @@ jobs:
            console.log('ENTRY',await state(),fs.readdirSync(root));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
            await p.addInitScript(()=>{
+             const row='ytmusic-responsive-list-item-renderer';
+             customElements.whenDefined(row).then(()=>{
+              const controller=document.createElement(row).polymerController;
+              if(!controller)return;
+              const proto=Object.getPrototypeOf(controller);
+              window.armed=document.querySelectorAll(row).length;
+              const original=proto.computeShouldAddPaddingToMenu;
+              proto.computeShouldAddPaddingToMenu=function(d){
+               if(Array.isArray(d?.flexColumns)&&(!d.badges||d.badges.every(x=>x.musicInlineBadgeRenderer?.icon?.iconType!=='RSS')))return false;
+               return original.apply(this,arguments);
+              };
+              const overlay=proto.computeHasThumbnailOverlay;
+              proto.computeHasThumbnailOverlay=function(d,r){
+                if(r===false&&d?.overlay&&Array.isArray(d.flexColumns))return overlay.call(this,d,true);
+                return overlay.apply(this,arguments);
+              };
+             });
+
              const style=document.createElement('style'); style.textContent='ytmusic-responsive-list-item-renderer{content-visibility:auto;contain-intrinsic-block-size:auto 68px;transform:translateZ(0)}ytmusic-responsive-list-item-renderer :is(.ytSpecTouchFeedbackShapeFill,.ytSpecTouchFeedbackShapeStroke){will-change:auto!important}';
              const install=()=>{if(document.documentElement){document.documentElement.append(style)}else setTimeout(install,0)};
              install();
@@ -73,36 +91,67 @@ jobs:
              if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
              await p.mouse.move(550,340);
              const row='ytmusic-responsive-list-item-renderer';
-             const cdp=await ctx.newCDPSession(p);
-             await cdp.send('Performance.enable');
-             console.log('MENU',await p.evaluate(row=>{
-              const r=document.querySelector(row),ctrl=r.polymerController;
-              const c=r.closest('ytmusic-playlist-shelf-renderer').polymerController;
-              const methods={};
-              for(const n of ['stampDomArraySplices_','handleAppendContinuationItemsAction','rendererStamperApplyChangeRecord_','deferRenderStamperBinding_','flushRenderStamperComponentBindings_','onAppendContinuationItemsActionFinished','stampcontents_','setComponentData_']){
-                if(typeof c[n]==='function')methods[n]=String(c[n]).slice(0,2000);
+             const sample=()=>p.evaluate(row=>{
+               const r=document.querySelector(row);
+               return [r.getBoundingClientRect().height, getComputedStyle(r).contentVisibility,getComputedStyle(r).transform, getComputedStyle(r).containIntrinsicBlockSize, [...r.querySelectorAll('*')].filter(e=>getComputedStyle(e).willChange!=='auto').length];
+             },row);
+             console.log('STYLE',await sample(),await p.evaluate(row=>[document.querySelectorAll(row+'[has-thumbnail-overlay]').length,window.armed, ...[0,50].map(i=>{const el=document.querySelectorAll(row)[i]?.querySelector('img');return [el?.naturalWidth,el?.loading,el?.decoding]})],row));
+             await p.evaluate(()=>{
+               window.stalls=[];
+               new PerformanceObserver(entries=>{
+                for (const e of entries.getEntries()) if(e.duration>100)window.stalls.push(Math.round(e.duration));
+               }).observe({type:'long-animation-frame'});
+             });
+             const measure=async(label,dir,count,step)=>{
+              const initial=await state();
+              await p.evaluate(()=>{
+                const l=window.liveTarget, gaps=[],start=l.scrollTop;
+                let prev=0,id;
+                function tick(t){if(prev)gaps.push(t-prev);prev=t;id=requestAnimationFrame(tick)}
+                id=requestAnimationFrame(tick);
+                window.stopLive=()=>{cancelAnimationFrame(id);gaps.sort((a,b)=>a-b);return {distance:l.scrollTop-start,n:gaps.length,fps:1000*gaps.length/gaps.reduce((a,b)=>a+b,0),p95:gaps[Math.ceil(.95*gaps.length)-1],max:gaps.at(-1),slow:gaps.filter(t=>t>33.4).length}};
+              });
+              for(let i=0;i<count;i++){
+                await p.mouse.wheel(0,dir*step);await sleep(24);
+                if(i%8===7&&await p.evaluate(dir=>{const el=window.liveTarget;return dir>0?el.scrollTop+el.clientHeight>=el.scrollHeight-2:el.scrollTop<=0},dir))break;
               }
-              const proto=Object.getPrototypeOf(ctrl);
-              const orig=proto.computeShouldAddPaddingToMenu;
-              const badges=[...document.querySelectorAll(row)].map(el=>el.polymerController.data?.badges).filter(b=>b?.length).flat().map(x=>[Object.keys(x),x.musicInlineBadgeRenderer?.icon?.iconType]).slice(0,6);
-              proto.computeShouldAddPaddingToMenu=function(d){if(d?.flexColumns&&(!d.badges||d.badges.every(x=>x.musicInlineBadgeRenderer?.icon?.iconType!=='RSS')))return false;return orig.apply(this,arguments)};
-              const el=document.createElement(row);
-              const p=el.polymerController;
-              window.records=[];
-              for(const n of ['stampDomArraySplices_','stampDomArray_','rendererStamperApplyChangeRecord_','deferRenderStamperBinding_','flushRenderStamperComponentBindings_','splice','push']){
-                const fn=c[n];if(typeof fn!=='function')continue;
-                c[n]=function(...args){
-                 const t=performance.now();
-                 const item=[n,...args.slice(0,5).map(a=>typeof a==='string'?(/^(data|contents)/.test(a)?a.slice(0,40):'str'):typeof a==='number'?a:Array.isArray(a)?['arr',a.length]:a&&typeof a==='object'?[Object.keys(a).slice(0,6),a.addedCount,a.index]:typeof a)];
-                 if(window.records.length<15)window.records.push(item);
-                 const result=fn.apply(this,args);item.push(Math.round(performance.now()-t));return result;
-                }
-              }
-              return JSON.stringify({methods,badges,early:!!p,match:!!p&&Object.getPrototypeOf(p)===proto,menu:String(orig),overlay:String(ctrl.computeHasThumbnailOverlay),vis:String(ctrl.onPrescanVisible)});
+              await p.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));
+              const m=await p.evaluate(()=>window.stopLive());
+              const v=await state();
+              console.log('REAL',JSON.stringify({label,from:initial.rows,to:v.rows,loaded:v.images,...m}));
+              if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
+              return m;
+             };
+             await measure('first',1,32,144);
+             await measure('back',-1,36,144);
+             await sleep(600);
+             for(let i=0;i<4;i++){
+              const before=await state();
+              await measure('pagination'+i,1,65,152);
+              await sleep(900);
+              const after=await state();
+              if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
+             }
+             const large=await state();
+             console.log('COST',JSON.stringify(await p.evaluate(()=>window.cost))); if(large.rows<200) throw Error('short list');
+             console.log('LARGE',JSON.stringify(large));
+             console.log('STALLS_WHILE_LOADING',await p.evaluate(()=>window.stalls.sort((a,b)=>b-a).slice(0,8)));
+             console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
+             await p.evaluate(()=>{window.liveTarget.scrollTop=0});
+             await sleep(1000);
+             for(let k=0;k<1;k++){
+              const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
+              await measure('down'+k,1,count,152);
+              await measure('up'+k,-1,count+2,152);
+             }
+             console.log('END',JSON.stringify(await state()));
+             console.log('CONTROLS',await p.evaluate(row=>{
+              const el=document.querySelector(row);
+              const menu=el.querySelector('ytmusic-menu-renderer button,ytmusic-menu-renderer tp-yt-paper-icon-button');
+              const title=el.querySelector('a[href]');
+              const overlay=el.querySelector('ytmusic-item-thumbnail-overlay-renderer');
+              return {menu:!!menu,link:!!title,overlay:!!overlay};
              },row));
-             await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
-             await sleep(4500);
-             console.log('TIMES',JSON.stringify(await p.evaluate(()=>window.records)));
              return;
            }
            throw Error('no scrollable list');

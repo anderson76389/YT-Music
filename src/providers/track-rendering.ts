@@ -6,6 +6,13 @@ type TrackController = {
   onPrescanVisible?(): void;
 };
 
+// Newly paginated rows keep YouTube's native lazy overlay. Only the initial
+// batch needs eager preparation to avoid building buttons on first scroll.
+const lazy = new WeakSet<object>();
+export function deferNewOverlay(data: unknown): void {
+  if (data && typeof data === 'object') lazy.add(data);
+}
+
 const installed = new WeakSet<object>();
 
 function paddingCase(data: TrackData): 'plain' | 'explicit' | undefined {
@@ -52,7 +59,7 @@ export function optimizeTrackRendering(row: Element): void {
   Reflect.defineProperty(proto, overlayKey, {
     ...overlay,
     value(this: TrackController, data: TrackData, ready: boolean) {
-      if (arguments.length === 2 && ready === false && data?.overlay && Array.isArray(data.flexColumns)) {
+      if (arguments.length === 2 && ready === false && data?.overlay && !lazy.has(data) && Array.isArray(data.flexColumns)) {
         return hasOverlay.call(this, data, true);
       }
       return Reflect.apply(hasOverlay, this, arguments);

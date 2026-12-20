@@ -1,5 +1,6 @@
 import { BROWSE_ITEMS } from './relevant-mutations';
 import { isHistoryPath } from './sidebar-polish';
+import { paceContinuations } from './track-pagination';
 import { optimizeTrackRendering } from './track-rendering';
 
 const TRACK = 'ytmusic-responsive-list-item-renderer';
@@ -79,6 +80,7 @@ export function createTrackViewport(doc: Document) {
       if (lists.has(list)) return;
       for (const row of list.children) register(row);
       lists.add(list);
+      paceContinuations(list);
     },
     changed(list: Element, record: MutationRecord) {
       if (!lists.has(list)) return;

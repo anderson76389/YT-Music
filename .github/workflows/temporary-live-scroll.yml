@@ -1,4 +1,4 @@
-name: Confirmer le rendu sur la seconde playlist avec navigation et commandes
+name: Tester le retour à la molette et le clavier pendant une pagination en cours
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -40,7 +40,7 @@ jobs:
           async function run(glass,attempt){
            const root=fs.mkdtempSync(path.join(process.env.RUNNER_TEMP,'music-'));
            const base='https://music.youtube.com';
-           const config={url:base+'/history','window-size':{width:1440,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
+           const config={url:base+'/history','window-size':{width:1600,height:900},'window-maximized':false,'window-position':{x:0,y:0},options:{language:'fr',resumeOnStart:true,autoUpdates:false,startAtLogin:false,appVisible:true,hideMenu:false,disableHardwareAcceleration:false},plugins:{'in-app-menu':{enabled:true},'transparent-player':{enabled:glass,opacity:0.5}}};
            for(const n of ['YT Music','profile']){
              const dir=path.join(root,n);
              fs.mkdirSync(dir,{recursive:true});
@@ -72,7 +72,7 @@ jobs:
            if(await category.isVisible()){await category.click({timeout:3000});await sleep(3500)}
            const links=await p.evaluate(()=>Array.from(new Set([...document.querySelectorAll('a[href*="playlist?list=PL"]')].map(a=>new URL(a.href)).filter(u=>u.origin===location.origin).map(u=>u.pathname+u.search))).slice(0,3));
            console.log('PUBLIC_LISTS',links.length);
-           for(const route of [...links.slice(1),links[0]].filter(Boolean)){
+           for(const route of links){
              if(!p.url().startsWith(base+route)||route==='/')await p.goto(base+route,{waitUntil:'domcontentloaded',timeout:45000});
              await sleep(4500);
              const v=await state();
@@ -120,43 +120,33 @@ jobs:
               if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
               return m;
              };
-             await measure('first',1,32,144);
-             await measure('back',-1,36,144);
-             await sleep(600);
-             for(let i=0;i<5;i++){
-              const before=await state();
-              if(!await p.locator('ytmusic-playlist-shelf-renderer #contents > ytmusic-continuation-item-renderer').count())break;
-              await p.evaluate(row=>{
-                const list=document.querySelector(row).parentElement;
-                const base=list.childElementCount;let started,ended,prev=performance.now(),raf,marks=[],maxAdded=0,num=base;
-                const observe=new MutationObserver(()=>{
-                  if(list.hasAttribute('data-ytmd-loading-tracks')||list.childElementCount!==base){
-                    started??=performance.now();ended=performance.now();
-                  }
-                });
-                observe.observe(list,{childList:true,attributes:true,attributeFilter:['data-ytmd-loading-tracks']});
-                const tick=()=>{const t=performance.now();maxAdded=Math.max(maxAdded,list.childElementCount-num);num=list.childElementCount;marks.push([t,t-prev]);prev=t;raf=requestAnimationFrame(tick)};
-                raf=requestAnimationFrame(tick);
-                window.endBatch=()=>{cancelAnimationFrame(raf);observe.disconnect();
-                  const active=marks.filter(([t,d])=>t>=started&&t-d<=ended+35).map(m=>m[1]).sort((a,b)=>a-b);
-                  return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
-                };
-              },row);
-              await measure('pagination'+i,1,65,152);
-              await p.waitForFunction(({row,initial})=>{
-                const list=document.querySelector(row).parentElement;
-                return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');
-              },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
-              await sleep(350);
-              console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
-              const after=await state();
-              const checked=await checkRows();
-              const size=await p.evaluate(row=>document.querySelector(row).closest('ytmusic-playlist-shelf-renderer').polymerController.data.contents.filter(it=>it.musicResponsiveListItemRenderer).length,row);
-              console.log('ORDER',i,size,checked.n,checked.wrongOrder);
-              if(!after.glass||!after.plugin||after.blur!=='blur(8px)'||!after.body.includes('/ 0.5'))throw Error('glass or opacity');
-              if(before.rows===after.rows||checked.n!==size||checked.wrongOrder!==0||await p.locator('[data-ytmd-loading-tracks]').count())throw Error('invalid continuation');
-              if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
-             }
+             const reveal=async()=>{
+               const count=(await state()).rows;
+               await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
+               await p.waitForFunction(({row,count})=>{
+                 const list=document.querySelector(row)?.parentElement;
+                 return list?.hasAttribute('data-ytmd-loading-tracks')&&list.childElementCount>count+2;
+               },{row,count},{timeout:13000,polling:'raf'});
+             };
+             const complete=async()=>{
+               await p.waitForFunction(()=>!document.querySelector('[data-ytmd-loading-tracks]'),undefined,{timeout:20000,polling:150});
+               await sleep(600);
+               const info=await checkRows(),st=await state();
+               console.log('COMPLETE',JSON.stringify(info),st.surface,st.blur);
+               if(info.wrongOrder!==0||!st.glass||st.blur!=='blur(8px)')throw Error('wrong order or appearance');
+             };
+             await reveal();
+             await measure('reverse_active',-1,32,144);
+             console.log('STILL_LOADING',await p.locator('[data-ytmd-loading-tracks]').count());
+             await complete();
+             await measure('down_again',1,32,144);
+             await reveal();
+             const t=Date.now();
+             await p.keyboard.press('Control+End');
+             await complete();
+             console.log('CTRL_END',Date.now()-t-600);
+             await p.evaluate(()=>{window.liveTarget.scrollTop=0});
+             await sleep(650);
              const large=await state();
              if(large.rows<200) throw Error('short list');
              console.log('LARGE',JSON.stringify(large));
@@ -164,14 +154,9 @@ jobs:
              console.log('OVERLAYS',await p.evaluate(row=>document.querySelectorAll(row+'[has-thumbnail-overlay]').length,row));
              await p.evaluate(()=>{window.liveTarget.scrollTop=0});
              await sleep(1000);
-             for(let k=0;k<2;k++){
-              const count=Math.min(152,Math.floor((large.height-large.screen-1500)/152));
-              await measure('down'+k,1,count,152);
-              await measure('up'+k,-1,count+2,152);
-             }
              if((await checkRows()).wrongOrder!==0)throw Error('wrong order');
              console.log('END',JSON.stringify(await state()),JSON.stringify(await checkRows()));
-             for(const i of [1,145]){
+             for(const i of [1,145,245]){
               const added=p.locator('ytmusic-playlist-shelf-renderer #contents > '+row).nth(i);
               await added.scrollIntoViewIfNeeded();
               await added.hover({timeout:5000});

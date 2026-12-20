@@ -1,4 +1,4 @@
-name: Mesurer le coût minimal des titres, métadonnées et images sur une liste de diagnostic
+name: Mesurer les invalidations de style par famille de sélecteurs sur le client Windows
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -97,38 +97,97 @@ jobs:
               }
 
               for (let i = change.index; i < end; i++) deferNewOverlay(snapshot[i]?.musicResponsiveListItemRenderer);
-              const hostList=list;
-              const owner=this;
-              list.setAttribute('data-ytmd-loading-tracks','');
-              let index=change.index;
-              const paint=()=>{
-                if(owner.data.contents!==snapshot&&owner.data.contents!==change.object)return;
-                const frag=document.createDocumentFragment();
-                for(let j=0;j<4&&index<end-1;j++,index++){
-                  const d=snapshot[index]?.musicResponsiveListItemRenderer as any;
-                  const el=document.createElement('div');
-                  el.className='style-scope ytmusic-playlist-shelf-renderer';
-                  el.setAttribute('data-probe','');
-                  el.style.cssText='display:flex;align-items:center;height:68px;gap:12px;content-visibility:auto;contain-intrinsic-block-size:68px;';
-                  const image=el.appendChild(document.createElement('img'));
-                  image.width=48;image.height=48;
-                  image.loading='lazy';image.decoding='async';
-                  const url=d?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails?.[0]?.url;
-                  if(url?.startsWith('https://'))image.src=url;
-                  for(const entry of d?.flexColumns||[]){
-                    const node=el.appendChild(document.createElement('span'));
-                    node.style.cssText='flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px';
-                    node.textContent=entry.musicResponsiveListItemFlexColumnRenderer?.text?.runs?.map(r=>r.text).join('')||'';
-                  }
-                  frag.append(el);
-                }
-                hostList.append(frag);
-                if(index<end-1){request(paint);return}
-                original.call(owner,path,key,{indexSplices:[{...change,removed:[],index,addedCount:1}]});
+              let index = change.index;
+              let active = true;
+              let frame: number | undefined;
+              let motion = 0;
+              let lastSurface: Element | undefined;
+              let previousTop = 0;
+              // Only track the scroll port containing this batch. The queue and guide
+              // must not change its cadence. No wheel interception or layout reads.
+              const onScroll = (event: Event) => {
+                const surface = event.target === list.ownerDocument
+                  ? list.ownerDocument.scrollingElement
+                  : event.target;
+                if (!(surface instanceof ElementClass) || !surface.contains(list)) return;
+                const top = surface.scrollTop;
+                motion = surface === lastSurface ? Math.sign(top - previousTop) : 1;
+                lastSurface = surface;
+                previousTop = top;
+              };
+              const cancel = () => {
                 list.removeAttribute('data-ytmd-loading-tracks');
-              }
-              list.lastElementChild.remove();
-              request(paint);
+                finish = undefined;
+                active = false;
+                if (frame !== undefined) cancelFrame(frame);
+                list.ownerDocument.removeEventListener('keydown', onKey, true);
+                list.ownerDocument.removeEventListener('scroll', onScroll, true);
+                list.ownerDocument.removeEventListener('visibilitychange', drain);
+              };
+              const append = (limit: number) => {
+                const count = Math.min(end - index, limit);
+                const part = { ...change, object: snapshot, index, addedCount: count,
+                  removed: index === change.index ? change.removed : [] };
+                index += count;
+                if (index === end) cancel();
+                const events = config.events;
+                try {
+                  config.events = index === end;
+                  original.call(this, path, key, { ...changes, indexSplices: [part] });
+                } catch (error) {
+                  cancel();
+                  throw error;
+                } finally {
+                  config.events = events;
+                }
+              };
+              const isCurrent = () => this.data?.contents === change.object && this.getStampContainer_?.(key) === list;
+              const drain = () => {
+                if (!active) return;
+                if (!isCurrent()) cancel();
+                else append(end - index);
+              };
+              // Chromium computes the destination for End and the find-in-page
+              // results from the current DOM. Finish this page before its default
+              // keyboard action. Leave text editing and unrelated controls alone.
+              const onKey = (event: KeyboardEvent) => {
+                if (event.defaultPrevented || event.isComposing || !list.isConnected) return;
+                const target = event.target;
+                if (target instanceof ElementClass && target.closest('input, textarea, select, [contenteditable]')) return;
+                if (target instanceof ElementClass && target !== list.ownerDocument.body &&
+                    !list.contains(target) && !target.contains(list)) return;
+                if (event.key === 'End' || ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f')) drain();
+              };
+              const afterPaint = () => {
+                if (active) frame = request(next);
+              };
+              let skipped = false;
+              const next = () => {
+                frame = undefined;
+                if (!active) return;
+                if (!isCurrent()) return cancel();
+                if (!list.isConnected || list.ownerDocument.hidden) return drain();
+                // A stamp invalidates styles throughout the shelf. Amortize that
+                // cost over a few tracks, and leave the next paint free on wheel
+                // input. When moving away from the new music, yield first.
+                const yieldFrame = motion < 0 && !skipped;
+                const scrolling = motion !== 0;
+                motion = 0;
+                skipped = yieldFrame;
+                if (!yieldFrame) append(1);
+                if (active) frame = request(scrolling && !yieldFrame ? afterPaint : next);
+              };
+              // This marker controls grouping only. Existing tracks remain available
+              // for pointer, keyboard, accessibility and find-in-page during a load.
+              list.setAttribute('data-ytmd-loading-tracks', '');
+              finish = drain;
+              list.ownerDocument.addEventListener('keydown', onKey, true);
+              list.ownerDocument.addEventListener('scroll', onScroll, { passive: true, capture: true });
+              list.ownerDocument.addEventListener('visibilitychange', drain);
+              // Remove the old continuation immediately. Defer the second row to a
+              // separate paint even when the network reply ran just before vsync.
+              append(1);
+              if (active) frame = request(afterPaint);
             }
 
             if (Reflect.defineProperty(controller, 'stampDomArraySplices_', {
@@ -169,7 +228,7 @@ jobs:
            const bar=document.querySelector('#nav-bar-background');
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
            const l=window.liveTarget=targets[0];
-           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer,[data-probe]').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>1).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox')}});
+           return {plugin:await window.mainConfig?.plugins.isEnabled('transparent-player'),surface:l.id||l.localName,host:location.hostname,path:location.pathname,glass:document.body.classList.contains('transparent-background-color'),blur:bar&&getComputedStyle(bar).backdropFilter,body:getComputedStyle(document.body).backgroundColor,history:document.documentElement.hasAttribute('data-ytmd-history-page'),rows:document.querySelectorAll('ytmusic-responsive-list-item-renderer').length,images:[...document.querySelectorAll('ytmusic-responsive-list-item-renderer img')].filter(e=>e.naturalWidth>1).length,height:l?.scrollHeight,screen:l?.clientHeight,consent:!!document.querySelector('ytd-consent-bump-v2-lightbox')}});
            await sleep(4500);
            console.log('ENTRY',JSON.stringify(await state()));
            if(!p.url().startsWith(base+'/'))throw Error('unavailable');
@@ -227,19 +286,35 @@ jobs:
               if(!v.plugin||!v.glass||v.blur!=='blur(8px)'||v.host!=='music.youtube.com'||v.path!=='/playlist'||dir*m.distance<2000||m.n<30)throw Error('invalid conditions');
               return m;
              };
-             console.log("GEOMETRY",JSON.stringify(await p.evaluate(row=>{
-               const r=document.querySelectorAll(row)[1],p=r.polymerController;
-               const shape=e=>{
-                 const css=getComputedStyle(e),rect=e.getBoundingClientRect();
-                 return [e.localName,e.id,e.classList[0],Math.round(rect.left-r.getBoundingClientRect().left), Math.round(rect.top-r.getBoundingClientRect().top), Math.round(rect.width),Math.round(rect.height),css.fontSize,css.lineHeight,css.fontWeight,css.color,css.opacity];
-               }
-               const sample=[r,...r.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().width>0&&e.getBoundingClientRect().height>0).slice(0,40).map(shape);
-               return {sample,stamps:Object.keys(p.stampDom||{}),attrs:r.getAttributeNames(),cols:p.data.flexColumns.length,fixed:p.data.fixedColumns?.length,method:[p.getMenuRenderer?.length,p.getMenu?.length],signals:Object.keys(p).filter(k=>/Menu|visible|track|thumbnail/i.test(k))};
-             },row)));
+             const sess=await ctx.newCDPSession(p);
+             await sess.send('Performance.enable');
+             const stats=async()=>Object.fromEntries((await sess.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
+             await p.evaluate(()=>{
+              const rules=[];
+              const scan=sheet=>{let all;try{all=[...sheet.cssRules]}catch{return}
+              for(const rule of all){
+                 const sel=rule.selectorText||'';
+                 if(sel.includes(':has('))rules.push([rule,sel]);
+                 if(rule.cssRules)scan(rule);
+              }};
+              [...document.styleSheets,...document.adoptedStyleSheets].forEach(scan);
+              window.rules=rules;
+             });
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
              for(let i=0;i<5;i++){
+              const changes=await p.evaluate(i=>{
+               const removed=[];
+               for(const [rule,sel] of window.rules){
+                  const omit= i===0 ? false : i===1 ? /ytmusic-app:has|ytmusic-section-list-renderer:has/.test(sel) : i===2 ? !/ytmusic-app:has|ytmusic-section-list-renderer:has/.test(sel) : true;
+                  rule.selectorText=omit?'#unused-ytmd-measurement':sel;
+                  if(omit)removed.push(sel.slice(0,32));
+               }
+               return removed.length;
+              },i);
+              await sleep(600);
+              const pre=await stats();
               const before=await state();
               if(!await p.locator('ytmusic-playlist-shelf-renderer #contents > ytmusic-continuation-item-renderer').count())break;
               await p.evaluate(row=>{
@@ -265,11 +340,13 @@ jobs:
               },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
+              const post=await stats();
+              console.log('DETAIL',i,changes,JSON.stringify(Object.fromEntries(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>[k,+(post[k]-pre[k]).toFixed(3)]))));
               const after=await state();
               const checked=await checkRows();
               const size=await p.evaluate(row=>document.querySelector(row).closest('ytmusic-playlist-shelf-renderer').polymerController.data.contents.filter(it=>it.musicResponsiveListItemRenderer).length,row);
               console.log('ORDER',i,size,checked.n,checked.wrongOrder);
-              if(before.rows===after.rows||await p.locator('[data-ytmd-loading-tracks]').count())throw Error('invalid continuation');
+              if(before.rows===after.rows||checked.n!==size||await p.locator('[data-ytmd-loading-tracks]').count())throw Error('invalid continuation');
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }
              const large=await state();

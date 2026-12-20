@@ -40,6 +40,62 @@ const CAROUSEL = 'ytmusic-carousel-shelf-renderer';
 const ITEM = BROWSE_ITEMS + ', ' + CAROUSEL;
 const MARKER = 'data-ytmd-list-height';
 
+// Limit compositor hints to the viewport plus a margin for fast wheel input.
+// Keep native content-visibility:auto for find, keyboard and accessibility.
+// Reuse the existing child-list observers for pagination and removal.
+export function createTrackViewport(doc: Document) {
+  const view = doc.defaultView ?? window;
+  const near = 'data-ytmd-near';
+  const tracked = new WeakSet<Element>();
+  const observer = new view.IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (tracked.has(target)) target.toggleAttribute(near, isIntersecting);
+    }
+  }, { rootMargin: '540px 0px' });
+  const register = (el: Element) => {
+    if (el.localName !== TRACK || tracked.has(el)) return;
+    tracked.add(el);
+    observer.observe(el);
+  };
+  const release = (el: Element) => {
+    if (!tracked.delete(el)) return;
+    observer.unobserve(el);
+    el.removeAttribute(near);
+  };
+  const lists = new Set<Element>();
+  const stop = (list: Element) => {
+    lists.delete(list);
+    for (const row of list.children) release(row);
+  };
+  return {
+    sync(list: Element) {
+      if (list.childElementCount <= MAX_LIST_ROWS) {
+        if (lists.has(list)) stop(list);
+        return;
+      }
+      if (lists.has(list)) return;
+      for (const row of list.children) register(row);
+      lists.add(list);
+    },
+    changed(list: Element, record: MutationRecord) {
+      if (!lists.has(list)) return;
+      for (const node of record.removedNodes) {
+        if (node instanceof view.Element && (!node.parentElement || !lists.has(node.parentElement))) release(node);
+      }
+      for (const node of record.addedNodes) {
+        if (node instanceof view.Element && node.parentElement === list) register(node);
+      }
+    },
+    prune() {
+      for (const list of lists) if (!list.isConnected) stop(list);
+    },
+    clear() {
+      for (const list of lists) stop(list);
+      observer.disconnect();
+    },
+  };
+}
+
 // Register before DOMContentLoaded. A direct playlist URL can already have
 // 100 populated rows by the time translations and plugins have loaded.
 export function prepareTrackRendering(doc: Document = document): void {
@@ -58,10 +114,14 @@ export function setupBrowsePerformance(doc: Document = document): () => void {
   let root: Element | null = null;
   let frame: number | undefined;
   const lists = new Set<Element>();
+  const viewport = createTrackViewport(doc);
   const flush = () => {
     frame = undefined;
     for (const list of lists) {
-      if (root?.contains(list) && list.matches(TRACK_LIST)) updateTrackGroup(list, MARKER);
+      if (root?.contains(list) && list.matches(TRACK_LIST)) {
+        updateTrackGroup(list, MARKER);
+        viewport.sync(list);
+      }
     }
     lists.clear();
   };
@@ -75,9 +135,11 @@ export function setupBrowsePerformance(doc: Document = document): () => void {
     else if (element.childElementCount) element.querySelectorAll(TRACK_LIST).forEach(register);
   };
   const observer = new view.MutationObserver(records => {
+    viewport.prune();
     for (const record of records) {
       const target = record.target as Element;
       if (target.id === 'contents' && target.matches(TRACK_LIST)) {
+        viewport.changed(target, record);
         lists.add(target);
         continue;
       }
@@ -88,6 +150,7 @@ export function setupBrowsePerformance(doc: Document = document): () => void {
   });
   const detach = () => {
     observer.disconnect();
+    viewport.clear();
     if (frame !== undefined) view.cancelAnimationFrame(frame);
     frame = undefined;
     lists.clear();

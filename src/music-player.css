@@ -336,7 +336,7 @@ html[data-ytmd-history-page] [data-ytmd-history-shelf] ytmusic-responsive-list-i
 /* Keep this at zero specificity so native drag/reorder transforms win.
  * A grouped day needs no separate compositing hint for each row. */
 :where(:is(ytmusic-shelf-renderer, ytmusic-playlist-shelf-renderer)
-  #contents:not([data-ytmd-history-height], [data-ytmd-list-height]) > ytmusic-responsive-list-item-renderer:not(:focus-within)) {
+  #contents:not([data-ytmd-history-height], [data-ytmd-list-height]) > ytmusic-responsive-list-item-renderer[data-ytmd-near]:not(:focus-within)) {
   transform: translateZ(0);
 }
 

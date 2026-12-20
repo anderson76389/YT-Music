@@ -74,7 +74,23 @@ export async function checkBrowse(page) {
       assert.deepEqual(await tracks.last().evaluate(el => {
         const style = getComputedStyle(el);
         return [style.contentVisibility, style.containIntrinsicBlockSize, style.transform !== 'none'];
-      }), ['auto', 'auto 68px', true]);
+      }), ['auto', 'auto 68px', false]);
+      await page.waitForFunction(() => document.querySelector('ytmusic-responsive-list-item-renderer')?.hasAttribute('data-ytmd-near'));
+      assert.ok(await tracks.first().evaluate(el => getComputedStyle(el).transform !== 'none'));
+      assert.ok(await panel.locator('[data-ytmd-near]').count() < 32);
+      await tracks.first().evaluate(el => {
+        const added = el.cloneNode(true);
+        added.removeAttribute('data-ytmd-near');
+        added.id = 'inserted-track';
+        el.before(added);
+      });
+      await page.waitForFunction(() => document.getElementById('inserted-track')?.hasAttribute('data-ytmd-near'));
+      assert.equal(await page.evaluate(async () => {
+        const el = document.getElementById('inserted-track');
+        el.remove();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        return el.hasAttribute('data-ytmd-near');
+      }), false);
       assert.deepEqual(await tracks.first().locator('button > span')
         .evaluateAll(els => els.map(el => getComputedStyle(el).willChange)), ['auto', 'auto']);
       assert.equal(await panel.locator('ytmusic-continuation-item-renderer')

@@ -67,16 +67,17 @@ jobs:
              if(v.glass!==glass||glass&&v.blur!=='blur(8px)')throw Error('plugin inactive');
              if(v.height-v.screen<700||route!=='/'&&v.rows<70)continue;
              await p.mouse.move(550,340);
-             console.log('SAMPLE',await p.evaluate(()=>{let row=document.querySelector('ytmusic-responsive-list-item-renderer');return [row.parentElement.id,getComputedStyle(row).contentVisibility,getComputedStyle(row.parentElement).contentVisibility]}));
+             console.log('SAMPLE',await p.evaluate(()=>{let row=document.querySelector('ytmusic-responsive-list-item-renderer');return [row.parentElement.parentElement.localName,row.closest('ytmusic-section-list-renderer')?.localName,row.parentElement.id,getComputedStyle(row).contentVisibility,getComputedStyle(row.parentElement).contentVisibility]}));
              for(const [name,css] of Object.entries({
                 normal:'',
                 noBlur:'html body.transparent-background-color #layout#layout #nav-bar-background,html body.transparent-background-color #layout#layout #player-bar-background,html body.transparent-background-color #layout#layout * {backdrop-filter:none!important}',
                 visible:'ytmusic-responsive-list-item-renderer, #contents {content-visibility:visible!important;contain-intrinsic-block-size:none!important}',
+                auto:'ytmusic-responsive-list-item-renderer {content-visibility:auto!important;contain-intrinsic-block-size:auto 56px!important}',
                 both:'ytmusic-responsive-list-item-renderer, #contents {content-visibility:visible!important;contain-intrinsic-block-size:none!important} html body.transparent-background-color #layout#layout * {backdrop-filter:none!important}',
                 normalAgain:''
              })){
              console.log('CASE',name);
-             const style=await p.addStyleTag({content:css});
+             const style=await p.addStyleTag({content:css||'/* baseline */'});
              await sleep(900);
              for(const direction of [1,-1]){
                await p.evaluate(()=>{const l=window.liveTarget,g=[],start=l.scrollTop;

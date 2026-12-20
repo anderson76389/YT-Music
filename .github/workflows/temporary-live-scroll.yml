@@ -1,4 +1,4 @@
-name: Mesurer la portée des trois règles ancêtres pendant la pagination réelle
+name: Mesurer la dépendance au nombre de lignes précédentes et au dernier enfant
 on:
   push:
     branches: [test/ytmusic-live-render]
@@ -179,7 +179,6 @@ jobs:
            for(let i=0;i<60&&!ctx.pages().some(p=>p.url().startsWith(base));i++)await sleep(500);
            const p=ctx.pages().find(p=>p.url().startsWith(base))||ctx.pages()[0];
            await p.bringToFront();
-           p.on('console',e=>{if(e.text().startsWith('RULE ')) console.log(e.text().slice(0,600))});
            const state=()=>p.evaluate(async ()=>{
            const bar=document.querySelector('#nav-bar-background');
            const targets=[document.scrollingElement,...document.querySelectorAll('#layout,#main-panel,#content,#content-wrapper,#page-manager,#browse-page')].filter(el=>el.clientHeight>0&&(el===document.scrollingElement||/auto|scroll/.test(getComputedStyle(el).overflowY))).sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));
@@ -245,18 +244,29 @@ jobs:
              await measure('first',1,32,144);
              await measure('back',-1,36,144);
              await sleep(600);
-             await p.evaluate(()=>{
-               const scan=sheet=>{let rules;try{rules=[...sheet.cssRules]}catch{return}
-                 for(const rule of rules){
-                   const sel=rule.selectorText||'';
-                   if(sel.includes(':has(')&&(/ytmusic-(app|section-list-renderer):has/.test(sel)||sel.startsWith(':has('))){
-                     console.log('RULE',sel);
-                     sheet.deleteRule([...sheet.cssRules].indexOf(rule));
-                   }else if(rule.cssRules)scan(rule);
-                 }};
-               [...document.styleSheets,...document.adoptedStyleSheets].forEach(scan);
-             });
+             const cdp=await ctx.newCDPSession(p);
+             await cdp.send('Performance.enable');
+             const metrics=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value]));
              for(let i=0;i<4;i++){
+              const pre=await metrics();
+              await p.evaluate(({row,i})=>{
+                const list=document.querySelector(row).parentElement;
+                const observer=new MutationObserver(()=>{
+                  if(!list.hasAttribute('data-ytmd-loading-tracks'))return;
+                  observer.disconnect();
+                  const n=list.childElementCount-24;
+                  if(i===0){list.style.display='none';}
+                  if(i===1||i===2){
+                    const h=list.children[n].offsetTop-list.firstElementChild.offsetTop;
+                    for(let k=0;k<n;k++)list.children[k].style.setProperty('display','none','important');
+                    list.style.paddingTop=h+'px';
+                  }
+                  if(i>1){
+                    const el=document.createElement('div');el.className='sentinel';el.style.display='none';list.append(el);
+                  }
+                });
+                observer.observe(list,{attributes:true,attributeFilter:['data-ytmd-loading-tracks']})
+              },{row,i});
               const before=await state();
               await p.evaluate(row=>{
                 const list=document.querySelector(row).parentElement;
@@ -274,13 +284,16 @@ jobs:
                   return {ms:Math.round(ended-started),maxAdded,n:active.length,fps:Math.round(1000*active.length/active.reduce((a,b)=>a+b,0)),p95:Math.round(active[Math.floor(.95*active.length)]),max:Math.round(active.at(-1)),long:active.filter(d=>d>33.4).length};
                 };
               },row);
-              await measure('pagination'+i,1,65,152);
+              await p.evaluate(()=>{window.liveTarget.scrollTop=window.liveTarget.scrollHeight});
               await p.waitForFunction(({row,initial})=>{
                 const list=document.querySelector(row).parentElement;
                 return list.childElementCount>initial+1&&!list.hasAttribute('data-ytmd-loading-tracks');
               },{row,initial:before.rows},{timeout:13000,polling:150}).catch(()=>{});
               await sleep(350);
               console.log("COST",i,JSON.stringify(await p.evaluate(()=>window.endBatch())));
+              const post=await metrics();console.log('COST time',JSON.stringify(['LayoutCount','RecalcStyleCount','ScriptDuration','TaskDuration','LayoutDuration','RecalcStyleDuration'].map(k=>+(post[k]-pre[k]).toFixed(3))));
+              await p.evaluate(row=>{const list=document.querySelector(row).parentElement;list.style.removeProperty('display');list.style.removeProperty('padding-top');list.querySelector('.sentinel')?.remove();for(const el of list.children)if(el.style.display==='none')el.style.removeProperty('display')},row);
+              await sleep(600);
               const after=await state();
               if(after.rows===before.rows&&await p.evaluate(()=>{const l=window.liveTarget;return l.scrollTop+l.clientHeight>=l.scrollHeight-2}))break;
              }

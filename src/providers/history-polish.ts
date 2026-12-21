@@ -117,7 +117,9 @@ export function setupHistoryPolish(doc: Document = document): () => void {
       const target = record.target as Element;
       if (target.id === 'contents' && target.matches(TRACK_LIST)) {
         viewport.changed(target, record);
-        lists.add(target);
+        // A paced continuation already has a registered viewport. Only its
+        // final append can make this day eligible for grouping again.
+        if (!target.hasAttribute('data-ytmd-loading-tracks')) lists.add(target);
         continue;
       }
       for (const node of record.addedNodes) {

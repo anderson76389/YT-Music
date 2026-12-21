@@ -5,7 +5,7 @@ import { createTrackViewport, updateTrackGroup } from '../browse-performance';
 import { nextTrackBatch, paceContinuations } from '../track-pagination';
 
 function fixture(history = false) {
-  const view = new Window();
+  const view = new Window({ url: history ? 'https://music.youtube.com/history' : 'https://music.youtube.com/playlist' });
   const doc = view.document as unknown as Document;
   doc.body.innerHTML = '<ytmusic-playlist-shelf-renderer><div><div id="contents"><ytmusic-responsive-list-item-renderer></ytmusic-responsive-list-item-renderer><ytmusic-continuation-item-renderer></ytmusic-continuation-item-renderer></div></div></ytmusic-playlist-shelf-renderer>';
   Object.defineProperty(doc, 'hidden', { value: false });
@@ -127,6 +127,44 @@ test('short history shelves pace their first continuation and give reverse scrol
     expect(Math.max(...calls.map(c => c.count))).toBeLessThanOrEqual(4);
     expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(60);
     expect(list.hasAttribute('data-ytmd-loading-tracks')).toBe(false);
+  } finally { await view.happyDOM.close(); }
+});
+
+test('a short history continuation yields instead of stamping a whole day at once', async () => {
+  for (const history of [true, false]) {
+    const { view, change, calls, load } = fixture(history);
+    try {
+      change.object.splice(1, 48);
+      change.addedCount = 12;
+      load();
+      expect(calls[0].count).toBe(history ? 1 : 12);
+      await view.happyDOM.waitUntilComplete();
+      expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(12);
+      expect(calls.filter(c => c.events)).toEqual([calls.at(-1)]);
+    } finally { await view.happyDOM.close(); }
+  }
+});
+
+test('history backs off after a delayed paint and ramps up only on cheap frames', async () => {
+  const { view, calls, load } = fixture(true);
+  try {
+    let time = 0;
+    Object.defineProperty(view, 'performance', { value: { now: () => time } });
+    const paint = async (ms: number) => {
+      time += ms;
+      await new Promise<void>(resolve => view.requestAnimationFrame(() => resolve()));
+    };
+    load();
+    for (let i = 0; i < 4; i++) await paint(16);
+    expect(calls.map(c => c.count)).toEqual([1, 1, 1, 2]);
+    await paint(33);
+    expect(calls.at(-1)?.count).toBe(1);
+    await paint(16);
+    expect(calls.at(-1)?.count).toBe(1);
+    await paint(16);
+    expect(calls.at(-1)?.count).toBe(2);
+    await view.happyDOM.waitUntilComplete();
+    expect(calls.reduce((sum, c) => sum + c.count, 0)).toBe(60);
   } finally { await view.happyDOM.close(); }
 });
 

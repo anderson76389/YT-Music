@@ -126,6 +126,37 @@ export async function checkFastWheel(page) {
     const style = getComputedStyle(el);
     return [style.backgroundColor, style.backdropFilter];
   }), ['rgba(0, 0, 0, 0)', 'none']);
+  // A real shortcut and real paint intervals, with a short, simulated
+  // continuation. Check the probe separately from the benchmark above.
+  await page.evaluate(async () => {
+    const { installHistoryProbe } = await import('/src/providers/history-probe.ts');
+    installHistoryProbe();
+    const section = document.querySelector('ytmusic-section-list-renderer');
+    section.append(...Array.from({ length: 10 }, () => section.firstElementChild.cloneNode(true)));
+  });
+  const shortcut = 'Control+Shift+F8';
+  await page.keyboard.press(shortcut);
+  await page.getByText('Mesure en cours', { exact: false }).waitFor();
+  await page.mouse.wheel(0, 400);
+  await page.waitForFunction(() => document.getElementById('layout').scrollTop > 0);
+  await page.evaluate(() => {
+    const list = document.querySelector('ytmusic-shelf-renderer:last-child #contents');
+    list.append(...Array.from({ length: 12 }, () => list.firstElementChild.cloneNode(true)));
+  });
+  await page.waitForFunction(() => document.querySelector('ytmusic-shelf-renderer:last-child #contents')
+    .getAttribute('data-ytmd-history-height') === '840');
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press(shortcut);
+  const report = page.getByRole('button', { name: /Historique · 33 → 45 titres/ });
+  const summary = await report.innerText({ timeout: 3000 });
+  assert.match(summary, /blur\(8px\)/);
+  assert.match(summary, /Ajouts · [0-9.]+ FPS/);
+  assert.doesNotMatch(summary, /Test incomplet/);
+  await report.click();
+  await page.keyboard.press(shortcut);
+  await page.evaluate(() => window.dispatchEvent(new Event('yt-navigate-finish')));
+  assert.equal(await page.getByText('Mesure en cours', { exact: false }).count(), 0);
+  console.log('HISTORY_PROBE_PASS');
   await cdp.detach();
   await page.evaluate(() => window.stopHistory());
 }

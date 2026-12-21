@@ -21,6 +21,16 @@ export function isVisualPlayback(doc: Document, api: MusicPlayer): boolean {
   return player?.getAttribute('playback-mode') !== 'ATV_PREFERRED';
 }
 
+// The title bar is a sibling of the app. Reflect only the player state
+// already observed below, so adding a track never queries the entire app
+// subtree for a fullscreen player.
+export function syncTitleBarFullscreen(previous: Element | null, player: Element | null): Element | null {
+  const app = player?.closest('ytmusic-app') ?? null;
+  if (previous && previous !== app) previous.removeAttribute('data-ytmd-fullscreen');
+  app?.toggleAttribute('data-ytmd-fullscreen', player?.getAttribute('player-ui-state') === 'FULLSCREEN');
+  return app;
+}
+
 /** One event-driven controller, with a bounded retry for newly loaded streams. */
 export function setupVideoPresentation(api: MusicPlayer, doc: Document = document): () => void {
   let frame: number | undefined;
@@ -30,6 +40,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
   let activeId: string | undefined;
   let preference = normalizeVideoQuality(window.mainConfig.get('options.videoQuality'));
   let layout: HTMLElement | null = null;
+  let titleBarApp: Element | null = null;
   let observedPlayer: Element | null = null;
   let observedBar: Element | null = null;
   let observedSongVideo: Element | null = null;
@@ -57,6 +68,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
       if (bar) observer.observe(bar, { attributeFilter: ['player-fullscreened'] });
       if (songVideo) observer.observe(songVideo, { attributeFilter: ['style', 'hidden'] });
     }
+    titleBarApp = syncTitleBarFullscreen(titleBarApp, player);
     if (layout && layout !== nextLayout) layout.removeAttribute('data-ytmd-expanded-video');
     layout = nextLayout;
     try {
@@ -129,6 +141,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
   return () => {
     clearRetry();
     observer.disconnect();
+    syncTitleBarFullscreen(titleBarApp, null);
     if (frame !== undefined) cancelAnimationFrame(frame);
     for (const name of ['loadedmetadata', 'playing', 'resize', 'emptied']) doc.removeEventListener(name, onMedia, true);
     doc.removeEventListener('fullscreenchange', schedule);

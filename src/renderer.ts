@@ -22,6 +22,7 @@ import { setupSongInfo } from './providers/song-info-front';
 import { setupSidebarPolish } from './providers/sidebar-polish';
 import { setupToastDismiss } from './providers/toast-dismiss';
 import { prepareTrackRendering, setupBrowsePerformance } from './providers/browse-performance';
+import { installHistoryProbe } from './providers/history-probe';
 import { setupHistoryPolish } from './providers/history-polish';
 import { setupVideoPresentation } from './providers/video-presentation';
 import { applyAppearanceOptions } from './providers/settings-appearance';
@@ -447,11 +448,14 @@ const setupTransport = () => {
   window.ipcRenderer.on('peard:update-volume', (_, volume: number) => setTransportVolume(document, volume));
 };
 
+declare const __HISTORY_PROBE__: boolean;
+
 const main = async () => {
   setupTransport();
   // Navigation is independent from playback and plugin initialization.
   setupSidebarPolish();
   setupHistoryPolish();
+  if (__HISTORY_PROBE__) installHistoryProbe();
   setupBrowsePerformance();
   setupToastDismiss();
   window.ipcRenderer.on('ytmd:appearance-settings-changed', updateSettingsAppearance);

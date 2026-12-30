@@ -24,6 +24,7 @@ import { setupToastDismiss } from './providers/toast-dismiss';
 import { prepareTrackRendering, setupBrowsePerformance } from './providers/browse-performance';
 import { setupHistoryPolish } from './providers/history-polish';
 import { setupVideoPresentation } from './providers/video-presentation';
+import { setupFullscreenPlayer } from './providers/fullscreen-player';
 import { applyAppearanceOptions } from './providers/settings-appearance';
 import { rememberAudioSession } from './providers/audio-session';
 import { getThumbnailPlayingState } from './providers/windows-thumbnail-state';
@@ -72,6 +73,10 @@ async function onApiLoaded() {
   }
 
   setupVideoPresentation(api!);
+  setupFullscreenPlayer(document, {
+    leaveWindowFullscreen: () => window.ipcRenderer.send('ytmd:leave-window-fullscreen'),
+    onExitRequest: (exit) => window.ipcRenderer.on('ytmd:exit-video-fullscreen', exit),
+  });
 
   // Workaround for #2459
   document

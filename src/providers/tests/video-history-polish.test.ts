@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { Window } from 'happy-dom';
 
 import { polishHistoryShelf } from '../history-polish';
-import { isVisualPlayback, syncTitleBarFullscreen } from '../video-presentation';
+import { isBelowQuality, isVisualPlayback, syncTitleBarFullscreen } from '../video-presentation';
 import type { MusicPlayer } from '@/types/music-player';
 
 import { formatHistoryDate } from '../history-dates';
@@ -33,6 +33,14 @@ test('native video qualities choose the best available or a lower supported ceil
   expect(chooseVideoQuality(['hd4320', 'hd2160'], 'best')).toBe('hd4320');
   expect(normalizeVideoQuality(undefined)).toBe('best');
   expect(preferenceForLevel('hd1080')).toBe('1080');
+});
+
+test('only a stream really below the requested quality is corrected', () => {
+  expect(isBelowQuality('medium', 'hd1080')).toBe(true);
+  expect(isBelowQuality('hd1080', 'hd1080')).toBe(false);
+  expect(isBelowQuality('unknown', 'hd1080')).toBe(false);
+  expect(isBelowQuality('medium', 'auto')).toBe(false);
+  expect(isBelowQuality(undefined, 'hd1080')).toBe(false);
 });
 
 test('history formats nested native heading without changing track actions', () => {

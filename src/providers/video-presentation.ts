@@ -1,4 +1,4 @@
-import { chooseVideoQuality, normalizeVideoQuality } from './video-quality';
+import { chooseVideoQuality, normalizeVideoQuality, qualityHeight } from './video-quality';
 
 import type { MusicPlayer } from '@/types/music-player';
 
@@ -21,6 +21,13 @@ export function isVisualPlayback(doc: Document, api: MusicPlayer): boolean {
   return player?.getAttribute('playback-mode') !== 'ATV_PREFERRED';
 }
 
+/** Whether the stream really played is lower than the one requested. */
+export function isBelowQuality(current: string | undefined, requested: string): boolean {
+  const actual = current ? qualityHeight(current) : undefined;
+  const target = qualityHeight(requested);
+  return actual !== undefined && target !== undefined && actual < target;
+}
+
 // The title bar is a sibling of the app. Reflect only the player state
 // already observed below, so adding a track never queries the entire app
 // subtree for a fullscreen player.
@@ -37,6 +44,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
   let retry: ReturnType<typeof setTimeout> | undefined;
   let retries = 0;
   let applied: string | undefined;
+  let corrections = 0;
   let activeId: string | undefined;
   let preference = normalizeVideoQuality(window.mainConfig.get('options.videoQuality'));
   let layout: HTMLElement | null = null;
@@ -104,9 +112,15 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
         }
         return;
       }
-      const key = videoId + ':' + preference + ':' + requested;
-      if (key === applied) return;
-      api.setPlaybackQualityRange(requested);
+      // Ask again on entering fullscreen: the native player reselects its
+      // stream for the new size and may drop the range set beforehand.
+      const fullscreen = state === 'FULLSCREEN' || bar?.hasAttribute('player-fullscreened') || !!doc.fullscreenElement;
+      const key = videoId + ':' + preference + ':' + requested + ':' + fullscreen;
+      if (key !== applied) corrections = 0;
+      else if (corrections >= 3 || !isBelowQuality(api.getPlaybackQuality?.(), requested)) return;
+      else corrections++;
+      // A minimum alone still lets the player settle on another level.
+      api.setPlaybackQualityRange(requested, requested);
       api.setPlaybackQuality(requested);
       applied = key;
       clearRetry();
@@ -135,6 +149,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
   for (const name of ['loadedmetadata', 'playing', 'resize', 'emptied']) doc.addEventListener(name, onMedia, true);
   doc.addEventListener('fullscreenchange', schedule);
   doc.addEventListener('videodatachange', onData);
+  api.addEventListener('onPlaybackQualityChange', schedule);
   window.addEventListener('yt-navigate-finish', schedule);
   window.ipcRenderer.on('ytmd:video-quality-changed', onPreference);
   schedule();
@@ -146,6 +161,7 @@ export function setupVideoPresentation(api: MusicPlayer, doc: Document = documen
     for (const name of ['loadedmetadata', 'playing', 'resize', 'emptied']) doc.removeEventListener(name, onMedia, true);
     doc.removeEventListener('fullscreenchange', schedule);
     doc.removeEventListener('videodatachange', onData);
+    api.removeEventListener('onPlaybackQualityChange', schedule);
     window.removeEventListener('yt-navigate-finish', schedule);
     window.ipcRenderer.removeListener('ytmd:video-quality-changed', onPreference);
     layout?.removeAttribute('data-ytmd-expanded-video');

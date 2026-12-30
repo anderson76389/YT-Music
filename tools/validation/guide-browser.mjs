@@ -1,4 +1,5 @@
 import { checkBrowse } from './browse-browser.mjs';
+import { checkFullscreen } from './fullscreen-browser.mjs';
 import { checkFastWheel } from './history-fast-wheel.mjs';
 import { checkHistory } from './history-browser.mjs';
 import assert from 'node:assert/strict';
@@ -42,4 +43,7 @@ try {
   await page.goto('http://127.0.0.1:5181/tools/validation/guide-browser.html');
   await page.waitForFunction(()=>typeof window.fitGuide==='function');
   await checkBrowse(page);
+  await page.goto('http://127.0.0.1:5181/tools/validation/guide-browser.html');
+  await page.waitForFunction(()=>typeof window.fitGuide==='function');
+  await checkFullscreen(page);
 } finally { await browser?.close(); await server?.close(); }

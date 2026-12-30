@@ -12,37 +12,82 @@ const run = promisify(execFile);
 type RestoreState = { bounds: Electron.Rectangle; maximized: boolean };
 const presentations = new WeakMap<BrowserWindow, {
   restore?: RestoreState;
+  /** State before the page itself requested fullscreen for a video. */
+  videoRestore?: RestoreState;
+  entered?: boolean;
+  html?: boolean;
   changed?: () => void;
 }>();
 
-export function registerTransparentFullscreen(win: BrowserWindow): void {
-  presentations.set(win, {});
+function currentBounds(win: BrowserWindow): RestoreState {
+  const maximized = win.isMaximized();
+  return { bounds: maximized ? win.getNormalBounds() : win.getBounds(), maximized };
+}
+
+export function registerWindowFullscreen(win: BrowserWindow, transparent: boolean): void {
+  const state: NonNullable<ReturnType<typeof presentations.get>> = {};
+  presentations.set(win, state);
+  // Electron announces the change before it resizes a transparent window,
+  // so the normal bounds are still readable here.
+  win.on('enter-full-screen', () => {
+    if (!state.restore && !state.entered) state.videoRestore = currentBounds(win);
+    state.entered = true;
+  });
   win.on('leave-full-screen', () => {
-    const state = presentations.get(win);
-    if (state) state.restore = undefined;
+    state.entered = false;
+    // Closing a video opened during F11 returns to F11, whose own normal
+    // bounds are still needed.
+    if (!state.html) state.restore = undefined;
+  });
+  win.webContents.on('enter-html-full-screen', () => { state.html = true; });
+  win.webContents.on('leave-html-full-screen', () => {
+    state.html = false;
+    const previous = state.videoRestore;
+    state.videoRestore = undefined;
+    // A transparent maximized window comes back with the right size but
+    // without its maximized state.
+    if (transparent && previous?.maximized && !state.restore && !win.isFullScreen() && !win.isMaximized()) {
+      win.setBounds(previous.bounds);
+      win.maximize();
+    }
   });
 }
 
-export function isWindowFullscreen(win: BrowserWindow): boolean {
-  return win.isFullScreen() || !!presentations.get(win)?.restore;
+/** Leave F11 fullscreen. Does nothing for a window in its normal state. */
+export function leaveWindowFullscreen(win: BrowserWindow): void {
+  if (!isWindowFullscreen(win)) return;
+  const command = windowFullscreenCommand(win);
+  if (command) command();
+  else win.setFullScreen(false);
 }
 
-export function transparentFullscreenCommand(win: BrowserWindow): (() => void) | undefined {
+export function isWindowFullscreen(win: BrowserWindow): boolean {
+  const state = presentations.get(win);
+  return win.isFullScreen() || !!state?.restore || !!state?.entered;
+}
+
+export function windowFullscreenCommand(win: BrowserWindow): (() => void) | undefined {
   const state = presentations.get(win);
   if (!state) return;
   return () => {
+    // Resizing the window alone would leave the page in its fullscreen
+    // player, and record the whole display as the normal bounds.
+    if (state.html) {
+      win.webContents.send('ytmd:exit-video-fullscreen');
+      return;
+    }
     const previous = state.restore;
     if (previous || win.isFullScreen()) {
       const needsRestore = !win.isFullScreen();
       win.setFullScreen(false);
       state.restore = undefined;
+      state.entered = false;
       if (previous && needsRestore) {
         win.setBounds(previous.bounds);
         if (previous.maximized) win.maximize();
       }
     } else {
-      const maximized = win.isMaximized();
-      state.restore = { bounds: maximized ? win.getNormalBounds() : win.getBounds(), maximized };
+      state.restore = currentBounds(win);
       win.setFullScreen(true);
     }
     state.changed?.();

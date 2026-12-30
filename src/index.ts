@@ -48,7 +48,7 @@ import {
 } from '@/providers/protocol-handler';
 import { setupSongInfo } from '@/providers/song-info';
 import { setupWindowsThumbnailControls } from '@/providers/windows-thumbnail-controls';
-import { isWindowFullscreen, registerTransparentFullscreen, setupWindowsTaskbarOrder } from '@/providers/windows-taskbar-order';
+import { isWindowFullscreen, leaveWindowFullscreen, registerWindowFullscreen, setupWindowsTaskbarOrder } from '@/providers/windows-taskbar-order';
 import { openMiniPlayer, setupMiniPlayer } from '@/providers/mini-player';
 import { setUpTray } from '@/tray';
 import { LoggerPrefix } from '@/utils';
@@ -626,7 +626,8 @@ async function createMainWindow() {
   };
 
   const win = new BrowserWindow(electronWindowSettings);
-  if (is.windows() && useTransparentWindow) registerTransparentFullscreen(win);
+  if (is.windows()) registerWindowFullscreen(win, useTransparentWindow);
+  win.webContents.ipc.on('ytmd:leave-window-fullscreen', () => leaveWindowFullscreen(win));
   const taskbarOrderReady = is.windows() && app.isPackaged
     ? await setupWindowsTaskbarOrder(win) : true;
   traceStartup('window-created', String(win.id));

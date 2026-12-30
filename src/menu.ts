@@ -1,5 +1,5 @@
 import prompt from 'custom-electron-prompt';
-import { transparentFullscreenCommand } from '@/providers/windows-taskbar-order';
+import { windowFullscreenCommand } from '@/providers/windows-taskbar-order';
 import { openMiniPlayer } from '@/providers/mini-player';
 import {
   app,
@@ -89,7 +89,7 @@ export const mainMenuTemplate = async (
   win: BrowserWindow,
 ): Promise<MenuTemplate> => {
   const innerRefreshMenu = () => refreshMenu(win);
-  const fullscreenCommand = transparentFullscreenCommand(win);
+  const fullscreenCommand = windowFullscreenCommand(win);
   const { navigationHistory } = win.webContents;
   await loadAllMenuPlugins(win);
 

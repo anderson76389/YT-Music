@@ -387,8 +387,8 @@ ytmusic-app-layout#layout[data-ytmd-expanded-video] ytmusic-player-bar,
 ytmusic-app-layout#layout[data-ytmd-expanded-video] #player-bar-background {
   transition: opacity 160ms ease;
 }
-ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar:focus-within)) ytmusic-player-bar,
-ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar:focus-within)) #player-bar-background {
+ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar :focus-visible)) ytmusic-player-bar,
+ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:hover, ytmusic-player-bar :focus-visible)) #player-bar-background {
   opacity: 0 !important;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -396,6 +396,104 @@ ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:
   ytmusic-app-layout#layout[data-ytmd-expanded-video] #player-bar-background {
     transition: none;
   }
+}
+
+/* Fullscreen player. The windowed layout keeps room for the title bar, the
+ * navigation and the player bar: release it, let the picture cover the
+ * screen, and lay the controls over it only while the user is active.
+ * #layout is doubled to win over the transparent and colour themes. */
+html[data-ytmd-video-fullscreen] ytmusic-app-layout#layout#layout {
+  overflow: hidden !important;
+}
+html[data-ytmd-video-fullscreen] #layout#layout > [slot='player-page'] {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 9 !important;
+  box-sizing: border-box !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100vh !important;
+  max-height: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  transform: none !important;
+  transition: none !important;
+  background: #000 !important;
+}
+html[data-ytmd-video-fullscreen] #layout#layout ytmusic-player {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 1 !important;
+  width: 100vw !important;
+  max-width: none !important;
+  height: 100vh !important;
+  max-height: none !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: #000 !important;
+}
+html[data-ytmd-video-fullscreen] #layout#layout ytmusic-player :is(#song-video, .player-wrapper, #movie_player, .html5-video-container) {
+  width: 100% !important;
+  max-width: none !important;
+  height: 100% !important;
+  max-height: none !important;
+}
+/* The video keeps an inline size computed for the small player. */
+html[data-ytmd-video-fullscreen] #layout#layout #song-video video {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: contain !important;
+}
+html[data-ytmd-video-fullscreen] #layout#layout :is([slot='nav-bar'], #nav-bar-background, #player-bar-background, .side-panel, .av-toggle, #ytmd-video-toggle-switch-button-container),
+html[data-ytmd-video-fullscreen] ytmusic-app :is(#guide, #guide-wrapper, #mini-guide, #mini-guide-background) {
+  visibility: hidden !important;
+}
+html[data-ytmd-video-fullscreen] #layout#layout ytmusic-player-bar {
+  position: fixed !important;
+  inset: auto 0 0 !important;
+  z-index: 10 !important;
+  width: 100% !important;
+  transform: none !important;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.85) 45%) !important;
+  transition: opacity 160ms ease;
+}
+html[data-ytmd-video-fullscreen][data-ytmd-fullscreen-controls] #layout#layout ytmusic-player-bar {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]) #layout#layout ytmusic-player-bar {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]),
+html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]) * {
+  cursor: none !important;
+}
+.ytmd-exit-fullscreen {
+  position: fixed;
+  /* Below the Windows caption buttons, which can remain in transparent mode. */
+  top: 44px;
+  right: 24px;
+  z-index: 10000001;
+  padding: 10px 16px;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  border-radius: 20px;
+  background: rgb(0 0 0 / 0.7);
+  color: #fff;
+  font: 500 14px Roboto, Arial, sans-serif;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease;
+  -webkit-app-region: no-drag;
+}
+.ytmd-exit-fullscreen:hover {
+  background: rgb(50 50 50 / 0.9);
+}
+html[data-ytmd-fullscreen-controls] .ytmd-exit-fullscreen {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* Last-resort dismissal for a native notification without a close method.

@@ -400,7 +400,7 @@ ytmusic-app-layout#layout[data-ytmd-expanded-video]:not(:has(ytmusic-player-bar:
 
 /* Fullscreen player. The windowed layout keeps room for the title bar, the
  * navigation and the player bar: release it, let the picture cover the
- * screen, and lay the controls over it only while the user is active.
+ * screen, and lay our own controls over it.
  * #layout is doubled to win over the transparent and colour themes. */
 html[data-ytmd-video-fullscreen] ytmusic-app-layout#layout#layout {
   overflow: hidden !important;
@@ -445,55 +445,129 @@ html[data-ytmd-video-fullscreen] #layout#layout #song-video video {
   height: 100% !important;
   object-fit: contain !important;
 }
-html[data-ytmd-video-fullscreen] #layout#layout :is([slot='nav-bar'], #nav-bar-background, #player-bar-background, .side-panel, .av-toggle, #ytmd-video-toggle-switch-button-container),
+html[data-ytmd-video-fullscreen] #layout#layout :is([slot='nav-bar'], #nav-bar-background, #player-bar-background, .side-panel, .av-toggle, .exit-fullscreen-button, ytmusic-player-bar, #ytmd-video-toggle-switch-button-container),
 html[data-ytmd-video-fullscreen] ytmusic-app :is(#guide, #guide-wrapper, #mini-guide, #mini-guide-background) {
   visibility: hidden !important;
-}
-html[data-ytmd-video-fullscreen] #layout#layout ytmusic-player-bar {
-  position: fixed !important;
-  inset: auto 0 0 !important;
-  z-index: 10 !important;
-  width: 100% !important;
-  transform: none !important;
-  background: linear-gradient(transparent, rgb(0 0 0 / 0.85) 45%) !important;
-  transition: opacity 160ms ease;
-}
-html[data-ytmd-video-fullscreen][data-ytmd-fullscreen-controls] #layout#layout ytmusic-player-bar {
-  visibility: visible !important;
-  opacity: 1 !important;
-}
-html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]) #layout#layout ytmusic-player-bar {
-  opacity: 0 !important;
-  pointer-events: none !important;
 }
 html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]),
 html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]) * {
   cursor: none !important;
 }
-.ytmd-exit-fullscreen {
+.ytmd-fullscreen-ui {
   position: fixed;
+  inset: 0;
+  z-index: 10000001;
+  color: #fff;
+  font: 500 13px Roboto, Arial, sans-serif;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 160ms ease, visibility 160ms;
+  -webkit-app-region: no-drag;
+}
+html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui {
+  opacity: 1;
+  visibility: visible;
+}
+html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui > * {
+  pointer-events: auto;
+}
+.ytmd-fullscreen-ui button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.ytmd-fullscreen-ui button:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.ytmd-fullscreen-ui :is(button, input):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+.ytmd-fullscreen-ui svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+  pointer-events: none;
+}
+.ytmd-fullscreen-ui .ytmd-fullscreen-close {
+  position: absolute;
   /* Below the Windows caption buttons, which can remain in transparent mode. */
   top: 44px;
   right: 24px;
-  z-index: 10000001;
-  padding: 10px 16px;
-  border: 1px solid rgb(255 255 255 / 0.25);
-  border-radius: 20px;
-  background: rgb(0 0 0 / 0.7);
-  color: #fff;
-  font: 500 14px Roboto, Arial, sans-serif;
+  background: rgb(0 0 0 / 0.55);
+}
+.ytmd-fullscreen-ui .ytmd-fullscreen-close:hover {
+  background: rgb(60 60 60 / 0.9);
+}
+.ytmd-fullscreen-bar {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 56px 32px 20px;
+  background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
+}
+.ytmd-fullscreen-timeline,
+.ytmd-fullscreen-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.ytmd-fullscreen-timeline span {
+  min-width: 44px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.ytmd-fullscreen-buttons {
+  margin-top: 10px;
+}
+.ytmd-fullscreen-ui .ytmd-fullscreen-play {
+  width: 56px;
+  height: 56px;
+  background: #fff;
+  color: #111;
+}
+.ytmd-fullscreen-ui .ytmd-fullscreen-play:hover {
+  background: #ddd;
+}
+.ytmd-fullscreen-ui :is(.ytmd-fullscreen-shuffle, .ytmd-fullscreen-repeat) {
+  position: relative;
+  color: rgb(255 255 255 / 0.65);
+}
+.ytmd-fullscreen-ui button[aria-pressed='true'] {
+  color: #ff4e65;
+}
+.ytmd-fullscreen-repeat[data-one]::after {
+  content: '1';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 9px;
+  font-weight: 700;
+}
+.ytmd-fullscreen-seek {
+  flex: 1;
+  height: 4px;
+  margin: 8px 0;
+  border-radius: 2px;
+  background: linear-gradient(to right, #f03 var(--progress, 0%), rgb(255 255 255 / 0.3) var(--progress, 0%));
+  appearance: none;
   cursor: pointer;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
-  -webkit-app-region: no-drag;
 }
-.ytmd-exit-fullscreen:hover {
-  background: rgb(50 50 50 / 0.9);
-}
-html[data-ytmd-fullscreen-controls] .ytmd-exit-fullscreen {
-  opacity: 1;
-  pointer-events: auto;
+.ytmd-fullscreen-seek::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f03;
+  appearance: none;
 }
 
 /* Last-resort dismissal for a native notification without a close method.

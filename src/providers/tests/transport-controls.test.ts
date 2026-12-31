@@ -39,6 +39,17 @@ test('native player API fallback resolves the replacement and respects disabled 
   expect(count).toBe(11);
 });
 
+test('the native bar hidden by a fullscreen video still drives the queue', () => {
+  const doc = fixture('<ytmusic-player-bar style="display: none"><button class="next-button"></button></ytmusic-player-bar><div id="movie_player"></div>');
+  const actions: string[] = [];
+  doc.querySelector('.next-button')!.addEventListener('click', () => actions.push('native'));
+  Object.assign(doc.querySelector('#movie_player')!, { nextVideo: () => actions.push('api') });
+  navigateTrack(doc, 'next');
+  doc.documentElement.setAttribute('data-ytmd-video-fullscreen', '');
+  navigateTrack(doc, 'next');
+  expect(actions).toEqual(['api', 'native']);
+});
+
 test('volume remains usable even if the native player API is temporarily unavailable', () => {
   const doc = fixture('<video></video><div id="movie_player"></div>');
   const player = doc.querySelector('#movie_player')!;

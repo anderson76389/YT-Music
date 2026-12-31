@@ -1,7 +1,7 @@
 import type { MusicPlayer } from '@/types/music-player';
 
 type Direction = 'next' | 'previous';
-type TransportApi = Partial<Pick<MusicPlayer, 'nextVideo' | 'previousVideo' | 'playVideo' | 'pauseVideo' | 'getPlayerState' | 'setVolume'>>;
+type TransportApi = Partial<Pick<MusicPlayer, 'nextVideo' | 'previousVideo' | 'playVideo' | 'pauseVideo' | 'getPlayerState' | 'setVolume' | 'getCurrentTime' | 'getDuration' | 'seekTo'>>;
 type NativeBar = HTMLElement & {
   onNextButtonClick?: () => void;
   onPreviousButtonClick?: () => void;
@@ -19,7 +19,13 @@ function available(element: Element): boolean {
 }
 
 function nativeBars(doc: Document): NativeBar[] {
-  return Array.from(doc.querySelectorAll<NativeBar>('ytmusic-player-bar')).filter(available);
+  return Array.from(doc.querySelectorAll<NativeBar>('ytmusic-player-bar'))
+    .filter((bar) => available(bar) || hiddenByFullscreen(doc));
+}
+
+/** A fullscreen video hides the native bar, which still drives the queue. */
+function hiddenByFullscreen(doc: Document): boolean {
+  return doc.documentElement.hasAttribute('data-ytmd-video-fullscreen');
 }
 
 function disabled(element: HTMLElement): boolean {
@@ -36,16 +42,17 @@ export function navigateTrack(doc: Document, direction: Direction): boolean {
     ? '.next-button, #next-button, [aria-label="Suivant"], [aria-label="Titre suivant"], [aria-label="Next"], [aria-label="Next track"]'
     : '.previous-button, #previous-button, [aria-label="Précédent"], [aria-label="Titre précédent"], [aria-label="Previous"], [aria-label="Previous track"]';
   const bars = nativeBars(doc);
+  const usable = (element: Element) => available(element) || hiddenByFullscreen(doc);
   let explicitDisabled = false;
   for (const bar of bars) {
     for (const root of [bar, bar.shadowRoot]) {
       if (!root) continue;
       for (const element of root.querySelectorAll<HTMLElement>(selector)) {
-        if (!available(element)) continue;
+        if (!usable(element)) continue;
         const button = element.matches('button, tp-yt-paper-icon-button, yt-icon-button, [role="button"]')
           ? element
           : element.querySelector<HTMLElement>('button, [role="button"]') ?? element;
-        if (!available(button)) continue;
+        if (!usable(button)) continue;
         if (disabled(element) || disabled(button)) {
           explicitDisabled = true;
           continue;

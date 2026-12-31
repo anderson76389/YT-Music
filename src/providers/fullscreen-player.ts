@@ -1,3 +1,5 @@
+import { createFullscreenControls, isMediaPlaying } from './fullscreen-controls';
+
 /** Controls stay on screen this long after the last mouse or key activity. */
 export const CONTROLS_IDLE_MS = 2500;
 
@@ -21,8 +23,8 @@ type Options = {
 };
 
 /**
- * Guarantees a way out of the fullscreen player: a visible button, Escape,
- * and a reconciliation when only one of the two fullscreen states has ended.
+ * Playback controls over the fullscreen player and a guaranteed way out:
+ * a close button, Escape, and a reconciliation when only one of the two fullscreen states has ended.
  */
 export function setupFullscreenPlayer(doc: Document = document, options: Options = {}): () => void {
   const view = doc.defaultView!;
@@ -31,17 +33,16 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
   let active = false;
   let observed: Element[] = [];
 
-  const button = doc.createElement('button');
-  button.type = 'button';
-  button.className = 'ytmd-exit-fullscreen';
-  button.textContent = 'Quitter le plein écran (Échap)';
-
   const hideControls = () => doc.documentElement.removeAttribute(CONTROLS_MARKER);
   const showControls = () => {
     if (!active) return;
     doc.documentElement.setAttribute(CONTROLS_MARKER, '');
     clearTimeout(idle);
-    idle = setTimeout(hideControls, CONTROLS_IDLE_MS);
+    idle = setTimeout(() => {
+      // A paused video keeps its controls until playback resumes.
+      if (controls.inUse() || !isMediaPlaying(doc)) showControls();
+      else hideControls();
+    }, CONTROLS_IDLE_MS);
   };
 
   // The browser may have left fullscreen while the page still shows its
@@ -59,6 +60,7 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
     if (doc.fullscreenElement) void doc.exitFullscreen().catch(() => {});
     reconcile();
   };
+  const controls = createFullscreenControls(doc, exit);
 
   const sync = () => {
     const player = doc.querySelector('ytmusic-player');
@@ -68,12 +70,13 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
       observer.disconnect();
       observed = next;
       if (player) observer.observe(player, { attributeFilter: ['player-ui-state'] });
-      if (bar) observer.observe(bar, { attributeFilter: ['player-fullscreened'] });
+      if (bar) observer.observe(bar, { attributeFilter: ['player-fullscreened', 'shuffle-on'] });
     }
     const fullscreen = isVideoFullscreen(doc);
     // Only descendants of the fullscreen element are painted.
     const host = doc.fullscreenElement ?? doc.body;
-    if (fullscreen && button.parentElement !== host) host.append(button);
+    if (fullscreen && controls.root.parentElement !== host) host.append(controls.root);
+    controls.update();
     if (fullscreen === active) return;
     active = fullscreen;
     doc.documentElement.toggleAttribute(ROOT_MARKER, active);
@@ -82,7 +85,7 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
     } else {
       clearTimeout(idle);
       hideControls();
-      button.remove();
+      controls.root.remove();
     }
   };
   const observer = new view.MutationObserver(sync);
@@ -99,12 +102,13 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
   const onUnhandledKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape' && !event.defaultPrevented && !active) options.leaveWindowFullscreen?.();
   };
-  const onButton = (event: Event) => {
-    event.stopPropagation();
-    exit();
+  const onMedia = (event: Event) => {
+    if (!active) return;
+    controls.update();
+    if (event.type !== 'timeupdate') showControls();
   };
-
-  button.addEventListener('click', onButton);
+  const mediaEvents = ['play', 'pause', 'ended', 'timeupdate', 'durationchange'] as const;
+  for (const name of mediaEvents) doc.addEventListener(name, onMedia, true);
   const activity = ['mousemove', 'mousedown', 'wheel', 'touchstart'] as const;
   const onActivity = (event: Event) => {
     // Layout changes can emit a move while the mouse stands still.
@@ -126,7 +130,8 @@ export function setupFullscreenPlayer(doc: Document = document, options: Options
     clearTimeout(idle);
     clearTimeout(settle);
     observer.disconnect();
-    button.remove();
+    controls.root.remove();
+    for (const name of mediaEvents) doc.removeEventListener(name, onMedia, true);
     hideControls();
     doc.documentElement.removeAttribute(ROOT_MARKER);
     for (const name of activity) view.removeEventListener(name, onActivity, true);

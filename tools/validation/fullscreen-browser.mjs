@@ -25,7 +25,8 @@ export async function checkFullscreen(page) {
       <ytmusic-player-page id="player-page" slot="player-page"><ytmusic-player id="player" playback-mode="OMV_PREFERRED">
         <div id="song-video"><div class="player-wrapper"><div id="movie_player"><div class="html5-video-container">
         <video style="width:640px;height:auto;left:0;top:20px"></video></div></div></div></div></ytmusic-player></ytmusic-player-page>
-      <ytmusic-player-bar slot="player-bar"><button class="fullscreen-button">Plein écran</button><button class="exit-fullscreen-button">Quitter</button></ytmusic-player-bar>
+      <ytmusic-player-bar slot="player-bar"><button class="fullscreen-button">Plein écran</button><button class="exit-fullscreen-button">Quitter</button>
+      <button class="previous-button"></button><button class="next-button"></button><button class="shuffle"></button></ytmusic-player-bar>
       </ytmusic-app-layout></ytmusic-app>`;
     const player = document.querySelector('ytmusic-player');
     const layout = document.getElementById('layout');
@@ -38,6 +39,30 @@ export async function checkFullscreen(page) {
       if (document.fullscreenElement) document.exitFullscreen();
       setState('PLAYER_PAGE_OPEN');
     };
+    // The real page removes its own bar while a video is fullscreen.
+    const nativeStyle = document.createElement('style');
+    nativeStyle.textContent = "#layout[player-ui-state='FULLSCREEN'] ytmusic-player-bar { display:none }";
+    document.head.append(nativeStyle);
+    const bar = document.querySelector('ytmusic-player-bar');
+    window.actions = [];
+    for (const name of ['previous-button', 'next-button']) bar.querySelector('.' + name).onclick = () => window.actions.push(name);
+    bar.querySelector('.shuffle').onclick = () => bar.toggleAttribute('shuffle-on');
+    let mode = 0;
+    const modes = ['NONE', 'ALL', 'ONE'];
+    bar.onRepeatButtonClick = () => { mode = (mode + 1) % 3; };
+    bar.getState = () => ({ queue: { repeatMode: modes[mode] } });
+    const api = document.getElementById('movie_player');
+    const media = document.querySelector('video');
+    window.playback = { state: 1, position: 65 };
+    const change = (state, event) => { window.playback.state = state; media.dispatchEvent(new Event(event)); };
+    Object.assign(api, {
+      getPlayerState: () => window.playback.state,
+      playVideo: () => change(1, 'play'),
+      pauseVideo: () => change(2, 'pause'),
+      getCurrentTime: () => window.playback.position,
+      getDuration: () => 245,
+      seekTo: value => { window.playback.position = value; },
+    });
     Object.defineProperty(document.querySelector('video'), 'videoWidth', { value: 1920 });
     window.mainConfig = { get: () => 'best' };
     window.ipcRenderer = { on() {}, removeListener() {} };
@@ -57,8 +82,8 @@ export async function checkFullscreen(page) {
   });
 
   const bar = page.locator('ytmusic-player-bar');
-  const exit = page.locator('.ytmd-exit-fullscreen');
-  const opacity = locator => locator.evaluate(el => getComputedStyle(el).opacity);
+  const ui = '.ytmd-fullscreen-ui';
+  const control = name => page.locator('.ytmd-fullscreen-' + name);
   const waitOpacity = (selector, value) => page.waitForFunction(({ selector, value }) =>
     getComputedStyle(document.querySelector(selector)).opacity === value, { selector, value }, { timeout: 5000 });
   const enter = async () => {
@@ -78,17 +103,44 @@ export async function checkFullscreen(page) {
   });
   assert.deepEqual(size.video, size.screen, 'The video must cover the whole screen');
 
-  // Clicking the button leaves focus in the bar: it must still hide.
-  await waitOpacity('ytmusic-player-bar', '0');
-  assert.equal(await opacity(exit), '0');
+  await waitOpacity(ui, '0');
   await page.mouse.move(500, 300);
   await page.mouse.move(520, 320);
-  await waitOpacity('ytmusic-player-bar', '1');
-  await waitOpacity('.ytmd-exit-fullscreen', '1');
+  await waitOpacity(ui, '1');
+  assert.equal(await bar.isVisible(), false, 'The native bar must not be shown twice');
+
+  await control('previous').click();
+  await control('next').click();
+  assert.deepEqual(await page.evaluate(() => window.actions), ['previous-button', 'next-button']);
+  const pressed = name => control(name).getAttribute('aria-pressed');
+  assert.equal(await pressed('shuffle'), 'false');
+  await control('shuffle').click();
+  assert.equal(await pressed('shuffle'), 'true');
+  assert.equal(await pressed('repeat'), 'false');
+  await control('repeat').click();
+  assert.equal(await control('repeat').getAttribute('title'), 'Répéter la file');
+  await control('repeat').click();
+  assert.equal(await control('repeat').getAttribute('title'), 'Répéter le titre');
+  assert.equal(await control('elapsed').textContent(), '1:05');
+  assert.equal(await control('duration').textContent(), '4:05');
+  const track = await control('seek').boundingBox();
+  await page.mouse.click(track.x + track.width / 2, track.y + track.height / 2);
+  assert.ok(Math.abs(await page.evaluate(() => window.playback.position) - 122) <= 2);
+
+  // Playing: hidden after a while. Pausing brings them back, and they stay.
+  await page.mouse.move(500, 300);
+  await waitOpacity(ui, '0');
+  await page.evaluate(() => document.getElementById('movie_player').pauseVideo());
+  await waitOpacity(ui, '1');
+  assert.equal(await control('play').getAttribute('title'), 'Lecture');
+  await page.waitForTimeout(3000);
+  await waitOpacity(ui, '1');
   if (process.env.FULLSCREEN_SCREENSHOT) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT });
-  await exit.click();
+  await control('play').click();
+  assert.equal(await control('play').getAttribute('title'), 'Pause');
+  await control('close').click();
   await left();
-  assert.equal(await exit.count(), 0);
+  assert.equal(await page.locator(ui).count(), 0);
 
   await enter();
   await page.keyboard.press('Escape');
@@ -112,5 +164,5 @@ export async function checkFullscreen(page) {
   });
   assert.ok(requests.length > 0 && requests.length <= 3, 'Bounded quality corrections: ' + requests.length);
   assert.deepEqual(requests[0], ['hd1080', 'hd1080']);
-  console.log('FULLSCREEN_BROWSER_PASS: full picture, idle controls, button, Escape, resync, quality');
+  console.log('FULLSCREEN_BROWSER_PASS: full picture, controls, pause, close, Escape, resync, quality');
 }

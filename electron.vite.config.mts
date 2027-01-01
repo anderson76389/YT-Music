@@ -101,6 +101,7 @@ export default defineConfig(({ mode }) => {
 
   const rendererExcludes = ['electron', ...builtinModules];
   const rendererConfig: RendererViteConfig = {
+    define: { __HISTORY_PROBE__: JSON.stringify(process.env.YTMD_HISTORY_PROBE === '1') },
     plugins: [
       pluginLoader('renderer'),
       viteResolve({

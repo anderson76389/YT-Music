@@ -1,3 +1,4 @@
+import { isHistoryPath } from './sidebar-polish';
 import { deferNewOverlay } from './track-rendering';
 
 // YouTube normally replaces one continuation marker with up to 100 tracks
@@ -54,10 +55,12 @@ export function paceContinuations(initialList: Element): void {
     const batch = changes?.indexSplices;
     const change = batch?.[0];
     const config = this.stampDom?.[path];
+    // Days often end with fewer than 24 songs. Keep tiny edits native.
+    const history = isHistoryPath(list.ownerDocument.location?.pathname ?? '');
     if (!change || batch?.length !== 1 || !Array.isArray(change.removed) ||
         change.removed.length !== 1 || !change.removed[0]?.continuationItemRenderer ||
         !Number.isInteger(change.index) || change.index < 1 ||
-        !Number.isInteger(change.addedCount) || change.addedCount < 24 || change.addedCount > 128 ||
+        !Number.isInteger(change.addedCount) || change.addedCount < (history ? 6 : 24) || change.addedCount > 128 ||
         !Array.isArray(change.object) || this.data?.contents !== change.object ||
         config?.events !== true || !Object.getOwnPropertyDescriptor(config, 'events')?.writable ||
         !list.isConnected || list.ownerDocument.hidden ||
@@ -138,7 +141,10 @@ export function paceContinuations(initialList: Element): void {
     const afterPaint = () => {
       if (active) frame = request(next);
     };
-    let batchSize = 2;
+    // A native call can already use the entire frame on a busy history.
+    // Probe one row, leaving time for style/layout and the glass effect.
+    let batchSize = history ? 1 : 2;
+    let cheapFrames = 0;
     let lastInput = -Infinity;
     let lastAppend = now();
     let direction = 0;
@@ -161,12 +167,28 @@ export function paceContinuations(initialList: Element): void {
         return;
       }
       lastAppend = start;
-      append(moving ? 1 : batchSize);
+      const count = moving ? 1 : batchSize;
+      append(count);
+      const stampMs = history ? now() - start : 0;
       if (!active) return;
       frame = request(() => {
         if (!active) return;
         const elapsed = now() - start;
-        if (!moving) batchSize = nextTrackBatch(batchSize, elapsed);
+        if (history) {
+          // React to a single missed paint. Require headroom on successive
+          // frames before increasing the batch again, even after scrolling.
+          if (moving || motion || elapsed > 20 || stampMs > 8) {
+            batchSize = 1;
+            cheapFrames = 0;
+          } else {
+            const projectedMs = stampMs * (count + 1) / count;
+            cheapFrames = projectedMs <= 8 ? cheapFrames + 1 : 0;
+            if (cheapFrames >= 2) {
+              batchSize = Math.min(4, count + 1);
+              cheapFrames = 0;
+            }
+          }
+        } else if (!moving) batchSize = nextTrackBatch(batchSize, elapsed);
         if (moving || motion || elapsed > 40) afterPaint();
         else next();
       });

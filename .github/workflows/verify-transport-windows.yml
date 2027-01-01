@@ -73,6 +73,8 @@ jobs:
         run: pnpm test
 
       - name: Compiler le code Electron
+        env:
+          YTMD_HISTORY_PROBE: ${{ github.head_ref == 'perf/history-frame-budget' && '1' || '0' }}
         run: pnpm build
 
       - name: Attribuer une version unique a ce build
@@ -193,4 +195,13 @@ jobs:
             benchmark-results/*.csv
             benchmark-results/*.log
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Conserver le portable de mesure de l'historique
+        if: success() && github.head_ref == 'perf/history-frame-budget'
+        uses: actions/upload-artifact@v4
+        with:
+          name: YT-Music-Test-Historique
+          path: pack/YT-Music-Portable-Windows-x64.exe
+          if-no-files-found: error
           retention-days: 14

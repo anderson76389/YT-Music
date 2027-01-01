@@ -118,9 +118,9 @@ export async function checkFullscreen(page) {
   assert.equal(await pressed('shuffle'), 'true');
   assert.equal(await pressed('repeat'), 'false');
   await control('repeat').click();
-  assert.equal(await control('repeat').getAttribute('title'), 'Répéter la file');
+  assert.equal(await control('repeat').getAttribute('aria-label'), 'Répéter la file');
   await control('repeat').click();
-  assert.equal(await control('repeat').getAttribute('title'), 'Répéter le titre');
+  assert.equal(await control('repeat').getAttribute('aria-label'), 'Répéter le titre');
   assert.equal(await control('elapsed').textContent(), '1:05');
   assert.equal(await control('duration').textContent(), '4:05');
   const track = await control('seek').boundingBox();
@@ -132,12 +132,24 @@ export async function checkFullscreen(page) {
   await waitOpacity(ui, '0');
   await page.evaluate(() => document.getElementById('movie_player').pauseVideo());
   await waitOpacity(ui, '1');
-  assert.equal(await control('play').getAttribute('title'), 'Lecture');
+  assert.equal(await control('play').getAttribute('aria-label'), 'Lecture');
   await page.waitForTimeout(3000);
   await waitOpacity(ui, '1');
-  if (process.env.FULLSCREEN_SCREENSHOT) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT });
+  // No native (always white) tooltip: ours follow the Windows theme.
+  assert.equal(await page.locator(`${ui} [title]`).count(), 0);
+  await control('next').hover();
+  for (const [colorScheme, expected] of [['light', '255, 255, 255'], ['dark', '18, 18, 18']]) {
+    await page.emulateMedia({ colorScheme });
+    const surfaces = await page.evaluate(() => [
+      getComputedStyle(document.querySelector('.ytmd-fullscreen-play')).backgroundColor,
+      getComputedStyle(document.querySelector('.ytmd-fullscreen-next'), '::before').backgroundColor,
+    ]);
+    assert.ok(surfaces.every(color => color.includes(expected)), colorScheme + ' ' + surfaces);
+    await page.waitForTimeout(200);
+    if (process.env.FULLSCREEN_SCREENSHOT) await page.screenshot({ path: process.env.FULLSCREEN_SCREENSHOT.replace('.png', `-${colorScheme}.png`) });
+  }
   await control('play').click();
-  assert.equal(await control('play').getAttribute('title'), 'Pause');
+  assert.equal(await control('play').getAttribute('aria-label'), 'Pause');
   await control('close').click();
   await left();
   assert.equal(await page.locator(ui).count(), 0);

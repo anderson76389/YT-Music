@@ -16,6 +16,7 @@ export default createPlugin({
   renderer: {
     buttonContainer: document.createElement('div'),
     dispose: null as (() => void) | null,
+    observer: null as MutationObserver | null,
     start() {
       this.dispose?.();
       this.dispose = null;
@@ -68,10 +69,25 @@ export default createPlugin({
         ),
         this.buttonContainer,
       );
-      const menu = document.querySelector('#right-content');
-      menu?.prepend(this.buttonContainer);
+      const attach = () => {
+        const menu = document.querySelector('#right-content');
+        menu?.prepend(this.buttonContainer);
+        return !!menu;
+      };
+      this.observer?.disconnect();
+      this.observer = null;
+      // The header can be mounted after the plugin.
+      if (!attach()) {
+        const observer = new MutationObserver(() => {
+          if (attach()) observer.disconnect();
+        });
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+        this.observer = observer;
+      }
     },
     stop() {
+      this.observer?.disconnect();
+      this.observer = null;
       this.dispose?.();
       this.dispose = null;
       this.buttonContainer.remove();

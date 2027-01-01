@@ -85,16 +85,14 @@ export default createPlugin({
         );
       }
     },
-    stop({ window }) {
-      if (isBlockerEnabled(window.webContents.session)) {
-        unloadTrackerBlockerEngine(window.webContents.session);
-      }
+    stop() {
+      unloadTrackerBlockerEngine();
     },
     async onConfigChange(newConfig) {
       if (this.mainWindow) {
         if (
           newConfig.blocker === blockers.WithBlocklists &&
-          !isBlockerEnabled(this.mainWindow.webContents.session)
+          !isBlockerEnabled()
         ) {
           await loadTrackerBlockerEngine(
             this.mainWindow.webContents.session,

@@ -187,6 +187,7 @@ export default createPlugin<
       let transitionAudio: Howl; // Howler audio used to fade out the current music
       let firstVideo = true;
       let waitForTransition: Promise<unknown>;
+      let trackListeners: AbortController | undefined;
 
       const getStreamURL = async (videoID: string): Promise<string> =>
         this.ipc?.invoke('audio-url', videoID) as Promise<string>;
@@ -242,16 +243,22 @@ export default createPlugin<
           fadeDuration: this.config?.fadeInDuration,
         });
 
+        // One set of listeners per song. They used to pile up, and each
+        // resume then started one more copy of the audio per song played.
+        trackListeners?.abort();
+        trackListeners = new AbortController();
+        const { signal } = trackListeners;
+
         transitionAudio.play();
         transitionAudio.seek(video.currentTime);
 
         video.addEventListener('seeking', () => {
           transitionAudio.seek(video.currentTime);
-        });
+        }, { signal });
 
         video.addEventListener('pause', () => {
           transitionAudio.pause();
-        });
+        }, { signal });
 
         video.addEventListener('play', () => {
           transitionAudio.play();
@@ -261,7 +268,7 @@ export default createPlugin<
           const videoVolume = video.volume;
           video.volume = 0;
           videoFader.fadeTo(videoVolume);
-        });
+        }, { signal });
 
         // Exit just before the end for the transition
         const transitionBeforeEnd = () => {
@@ -277,7 +284,7 @@ export default createPlugin<
           }
         };
 
-        video.addEventListener('timeupdate', transitionBeforeEnd);
+        video.addEventListener('timeupdate', transitionBeforeEnd, { signal });
       };
 
       const crossfade = (cb: () => void) => {
@@ -309,7 +316,10 @@ export default createPlugin<
 
       watchVideoIDChanges(async (videoID) => {
         await waitForTransition;
-        const url = await getStreamURL(videoID);
+        const url = await getStreamURL(videoID).catch((error) => {
+          console.warn('[YT Music] Crossfade : flux indisponible', error);
+          return '';
+        });
         if (!url) {
           return;
         }

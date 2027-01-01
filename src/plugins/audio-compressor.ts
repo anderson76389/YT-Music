@@ -1,14 +1,6 @@
 import { t } from '@/i18n';
-import { getAudioSession } from '@/providers/audio-session';
+import { type AudioSession, getAudioSession, setAudioEffect } from '@/providers/audio-session';
 import { createPlugin } from '@/utils';
-
-const lazySafeTry = (...fns: (() => void)[]) => {
-  for (const fn of fns) {
-    try {
-      fn();
-    } catch {}
-  }
-};
 
 const createCompressorNode = (
   audioContext: AudioContext,
@@ -24,78 +16,15 @@ const createCompressorNode = (
   return compressor;
 };
 
-class Storage {
-  lastSource: MediaElementAudioSourceNode | null = null;
-  lastContext: AudioContext | null = null;
-  lastCompressor: DynamicsCompressorNode | null = null;
+let connected: AudioSession | null = null;
 
-  connected: WeakMap<MediaElementAudioSourceNode, DynamicsCompressorNode> =
-    new WeakMap();
-
-  connectToCompressor = (
-    source: MediaElementAudioSourceNode | null = null,
-    audioContext: AudioContext | null = null,
-    compressor: DynamicsCompressorNode | null = null,
-  ): boolean => {
-    if (!(source && audioContext && compressor)) return false;
-
-    const current = this.connected.get(source);
-    if (current === compressor) return false;
-
-    this.lastSource = source;
-    this.lastContext = audioContext;
-    this.lastCompressor = compressor;
-
-    if (current) {
-      lazySafeTry(
-        () => source.disconnect(current),
-        () => current.disconnect(audioContext.destination),
-      );
-    } else {
-      lazySafeTry(() => source.disconnect(audioContext.destination));
-    }
-
-    try {
-      source.connect(compressor);
-      compressor.connect(audioContext.destination);
-      this.connected.set(source, compressor);
-      return true;
-    } catch (error) {
-      console.error('connectToCompressor failed', error);
-      return false;
-    }
-  };
-
-  disconnectCompressor = (): boolean => {
-    const source = this.lastSource;
-    const audioContext = this.lastContext;
-    if (!(source && audioContext)) return false;
-    const current = this.connected.get(source);
-    if (!current) return false;
-
-    lazySafeTry(
-      () => source.connect(audioContext.destination),
-      () => source.disconnect(current),
-      () => current.disconnect(audioContext.destination),
-    );
-    this.connected.delete(source);
-    return true;
-  };
-}
-
-const storage = new Storage();
-
-const audioCanPlayHandler = ({
-  detail: { audioSource, audioContext },
-}: CustomEvent<Compressor>) => {
-  storage.connectToCompressor(
-    audioSource,
-    audioContext,
-    createCompressorNode(audioContext),
-  );
+const audioCanPlayHandler = ({ detail }: CustomEvent<Compressor>) => {
+  // The same source is kept from one song to the next.
+  if (connected?.audioSource === detail.audioSource) return;
+  const compressor = createCompressorNode(detail.audioContext);
+  setAudioEffect(detail, 'compressor', { input: compressor, output: compressor });
+  connected = detail;
 };
-
-
 
 export default createPlugin({
   name: () => t('plugins.audio-compressor.name'),
@@ -114,7 +43,8 @@ export default createPlugin({
 
     stop() {
       document.removeEventListener('peard:audio-can-play', audioCanPlayHandler);
-      storage.disconnectCompressor();
+      if (connected) setAudioEffect(connected, 'compressor', null);
+      connected = null;
     },
   },
 });

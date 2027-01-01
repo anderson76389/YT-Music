@@ -1,3 +1,4 @@
+import { getAudioSession } from '@/providers/audio-session';
 import { createRenderer } from '@/utils';
 
 import type { CustomOutputPluginConfig } from './index';
@@ -39,7 +40,8 @@ const updateSinkId = async (
 ) => {
   if (!audioContext || !sinkId || !audioContext.setSinkId) return;
   try {
-    await audioContext.setSinkId(sinkId);
+    // An empty id always means the system default, even without a listed device.
+    await audioContext.setSinkId(sinkId === 'default' ? '' : sinkId);
   } catch (error) {
     console.warn('[YT Music] Périphérique de sortie indisponible', error);
   }
@@ -78,6 +80,12 @@ export const renderer = createRenderer<
 
     document.removeEventListener('peard:audio-can-play', this.audioCanPlayHandler);
     document.addEventListener('peard:audio-can-play', this.audioCanPlayHandler);
+    // The first song may already be ready when this plugin finishes loading.
+    const session = getAudioSession();
+    if (session) {
+      this.audioContext = session.audioContext;
+      await updateSinkId(this.audioContext, this.options.output);
+    }
     await updateDeviceList(context);
   },
 

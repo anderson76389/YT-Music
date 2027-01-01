@@ -3,6 +3,8 @@ import { createPlugin } from '@/utils';
 
 import { isDislikedButton } from './logic';
 
+import type { MusicPlayer } from '@/types/music-player';
+
 /**
  * Le bouton J'aime et le lecteur sont reconstruits lors des navigations
  * internes. Un observateur fixé sur le tout premier bouton cesse alors de
@@ -37,7 +39,11 @@ export default createPlugin<unknown, unknown, SkipDislikedRenderer>({
     check() {
       if (!this.active) return;
       const button = this.findButton();
-      const id = new URLSearchParams(location.search).get('v') ?? '';
+      // The address has no video id while browsing during playback, and the
+      // same song would then be skipped again and again.
+      const player = document.querySelector<HTMLElement & Partial<MusicPlayer>>('#movie_player');
+      const id = player?.getPlayerResponse?.()?.videoDetails?.videoId ??
+        new URLSearchParams(location.search).get('v') ?? '';
       if (!button || !isDislikedButton(button)) return;
       if (id && this.lastSkippedVideo === id) return;
 

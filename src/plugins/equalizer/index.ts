@@ -1,6 +1,6 @@
 import { t } from '@/i18n';
 import { createPlugin } from '@/utils';
-import { getAudioSession } from '@/providers/audio-session';
+import { type AudioSession, getAudioSession, setAudioEffect } from '@/providers/audio-session';
 
 import {
   defaultPresets,
@@ -18,30 +18,8 @@ export type EqualizerPluginConfig = {
   presets: { [preset in Preset]: boolean };
 };
 
-type AudioBinding = {
-  source: MediaElementAudioSourceNode;
-  context: AudioContext;
-  nodes: BiquadFilterNode[];
-  disconnectedDirect: boolean;
-};
-
-/** Une seule chaîne de filtres, nettoyée lors d'un changement de piste ou preset. */
-export function disconnectEqualizer(binding: AudioBinding | null): void {
-  if (!binding) return;
-  for (const node of binding.nodes) {
-    try { binding.source.disconnect(node); } catch {}
-    try { node.disconnect(); } catch {}
-  }
-  if (binding.disconnectedDirect) {
-    try { binding.source.connect(binding.context.destination); } catch {}
-  }
-}
-
-function createEqualizerBinding(
-  source: MediaElementAudioSourceNode,
-  context: AudioContext,
-  config: EqualizerPluginConfig,
-): AudioBinding {
+/** Une seule chaîne de filtres, remplacée lors d'un changement de preset. */
+function applyEqualizer(session: AudioSession, config: EqualizerPluginConfig): void {
   const specs = [
     ...(config.filters ?? []),
     ...defaultPresets
@@ -49,37 +27,17 @@ function createEqualizerBinding(
       .map((preset) => presetConfigs[preset]),
   ];
   const nodes = specs.map((filter) => {
-    const node = context.createBiquadFilter();
+    const node = session.audioContext.createBiquadFilter();
     node.type = filter.type;
     node.frequency.value = filter.frequency;
     node.Q.value = filter.Q;
     node.gain.value = filter.gain;
     return node;
   });
-
-  if (!nodes.length) return { source, context, nodes, disconnectedDirect: false };
-
-  let disconnectedDirect = false;
-  try {
-    source.disconnect(context.destination);
-    disconnectedDirect = true;
-  } catch {
-    // Un autre plugin contrôle parfois déjà le routage de cette sortie.
-  }
-
-  try {
-    source.connect(nodes[0]);
-    for (let i = 1; i < nodes.length; i++) {
-      nodes[i - 1].connect(nodes[i]);
-    }
-    nodes[nodes.length - 1].connect(context.destination);
-  } catch (error) {
-    disconnectEqualizer({ source, context, nodes, disconnectedDirect });
-    console.warn('[YT Music] Égaliseur : routage audio indisponible', error);
-    return { source, context, nodes: [], disconnectedDirect: false };
-  }
-
-  return { source, context, nodes, disconnectedDirect };
+  for (let i = 1; i < nodes.length; i++) nodes[i - 1].connect(nodes[i]);
+  setAudioEffect(session, 'equalizer', nodes.length
+    ? { input: nodes[0], output: nodes[nodes.length - 1] }
+    : null);
 }
 
 export default createPlugin({
@@ -117,23 +75,18 @@ export default createPlugin({
   },
   renderer: {
     settings: null as EqualizerPluginConfig | null,
-    binding: null as AudioBinding | null,
+    session: null as AudioSession | null,
     onAudioReady: null as EventListener | null,
     async start({ getConfig }) {
       this.settings = await getConfig();
       if (this.onAudioReady) document.removeEventListener('peard:audio-can-play', this.onAudioReady);
       this.onAudioReady = ((event: Event) => {
-        const detail = (event as CustomEvent<{
-          audioSource: MediaElementAudioSourceNode;
-          audioContext: AudioContext;
-        }>).detail;
+        const { detail } = event as CustomEvent<AudioSession>;
         if (!detail?.audioSource || !detail.audioContext) return;
-        disconnectEqualizer(this.binding);
-        this.binding = createEqualizerBinding(
-          detail.audioSource,
-          detail.audioContext,
-          this.settings!,
-        );
+        // The same source is kept from one song to the next.
+        if (this.session?.audioSource === detail.audioSource) return;
+        this.session = detail;
+        applyEqualizer(detail, this.settings!);
       }) as EventListener;
       document.addEventListener('peard:audio-can-play', this.onAudioReady);
       // Activation en cours de lecture : connecter immédiatement les filtres
@@ -145,17 +98,13 @@ export default createPlugin({
     },
     onConfigChange(config: EqualizerPluginConfig) {
       this.settings = config;
-      const old = this.binding;
-      disconnectEqualizer(old);
-      this.binding = old
-        ? createEqualizerBinding(old.source, old.context, config)
-        : null;
+      if (this.session) applyEqualizer(this.session, config);
     },
     stop() {
       if (this.onAudioReady) document.removeEventListener('peard:audio-can-play', this.onAudioReady);
       this.onAudioReady = null;
-      disconnectEqualizer(this.binding);
-      this.binding = null;
+      if (this.session) setAudioEffect(this.session, 'equalizer', null);
+      this.session = null;
       this.settings = null;
     },
   },

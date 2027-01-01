@@ -57,10 +57,27 @@ Les points d'entrée sont présents et intégrés au build ; la colonne « test 
 | Basculer la vidéo | Sélecteurs du lecteur, redémarrage nécessaire | Non vérifié |
 | Visualiseur | Reprise WebAudio corrigée ici ; dépend des capacités de capture vidéo | Non vérifié |
 
-**Anti-Pause & Purge Totale : hors périmètre sur demande.** Aucun de ses fichiers n'a été modifié.
+**Anti-Pause & Purge Totale : hors périmètre de cet audit d'octobre, sur demande.** Voir la mise à jour de janvier 2027.
 
 ## Test de réception recommandé sur Windows
 
 Dans la version Setup puis Portable, tester l'activation, le réglage, le changement de piste, la désactivation et le redémarrage pour chaque plugin applicable. Les plugins qui déclarent nécessiter un redémarrage doivent être activés, **puis l'application complètement fermée et relancée**, avant de juger leur effet. Mesurer les erreurs réelles dans les journaux Electron et garder une capture d'écran ou une vidéo pour les effets visuels. Les intégrations externes doivent être testées avec leurs services.
 
 **Ne pas déclarer « 33/33 fonctionnels » sur la base d'un succès GitHub Actions.**
+
+## Mise à jour du 1er janvier 2027
+
+Relecture du code de chaque plugin et essais dans Electron sous Linux, sur la page locale du projet (lecture, changement de titre) : 29 plugins lancés un par un, puis ensemble. Commandes de la barre des tâches (Windows) et Touch Bar (macOS) non exécutées. Aucun essai avec le vrai service.
+
+| Composant | Défaut | Correction |
+|---|---|---|
+| Anti-Pause et Do Not Track | Désactiver Anti-Pause n'arrêtait pas son blocage réseau ; les deux bloqueurs ne pouvaient pas cohabiter | Enregistrement unique partagé (`request-blockers.ts`) |
+| Égaliseur et compresseur | Activés ensemble, le son sortait deux fois en parallèle | Chaîne commune égaliseur → compresseur |
+| Visualiseur | Erreur sans WebGL ; `wave` contournait les effets audio ; flux parfois sans piste audio | Repli sur `vudio`, sortie directe coupée, flux pris dans WebAudio |
+| Notifications | `&` ou `<` dans un titre invalidait la notification Windows ; une notification pouvait fermer la suivante | Échappement XML et minuterie propre à chacune |
+| Crossfade | Écouteurs empilés à chaque titre | Une seule série par titre |
+| SponsorBlock | Segments du titre précédent applicables au suivant | Remise à zéro et réponses tardives ignorées |
+| Passer les chansons non aimées | Sauts répétés hors de la page de lecture | Identifiant lu dans le lecteur |
+| Désactiver la lecture automatique | « Une seule fois » pouvait expirer avant la pause | Retrait après la première pause |
+| Sortie audio, Navigation | Plugin chargé après ou avant l'élément attendu | Reprise de la session audio, attente de l'en-tête |
+| Picture-in-Picture | Conflit avec les nouvelles commandes plein écran | Commandes désactivées dans la mini-fenêtre |

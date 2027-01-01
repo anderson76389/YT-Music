@@ -5,8 +5,13 @@ import { ElectronBlocker } from '@ghostery/adblocker-electron';
 import { app, net } from 'electron';
 
 import { preserveNativeHistory } from '@/providers/history-network';
+import {
+  disableRequestBlocker,
+  enableRequestBlocker,
+  isRequestBlockerEnabled,
+} from '@/providers/request-blockers';
 
-let blocker: ElectronBlocker | undefined;
+const OWNER = 'do-not-track';
 
 const EASYLIST = 'https://easylist.to/easylist/easylist.txt';
 const EASYPRIVACY = 'https://easylist.to/easylist/easyprivacy.txt';
@@ -53,22 +58,13 @@ export const loadTrackerBlockerEngine = async (
             ],
           );
 
-    if (blocker && session && blocker.isBlockingEnabled(session)) {
-      blocker.disableBlockingInSession(session);
-    }
     preserveNativeHistory(next);
-    blocker = next;
-    if (session) blocker.enableBlockingInSession(session);
+    if (session) enableRequestBlocker(session, OWNER, next);
   } catch (error) {
     console.warn('[YT Music] Listes anti-traqueurs indisponibles', error);
   }
 };
 
-export const unloadTrackerBlockerEngine = (session: Electron.Session) => {
-  if (blocker?.isBlockingEnabled(session)) {
-    blocker.disableBlockingInSession(session);
-  }
-};
+export const unloadTrackerBlockerEngine = () => disableRequestBlocker(OWNER);
 
-export const isBlockerEnabled = (session: Electron.Session) =>
-  blocker !== undefined && blocker.isBlockingEnabled(session);
+export const isBlockerEnabled = () => isRequestBlockerEnabled(OWNER);

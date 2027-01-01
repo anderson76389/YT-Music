@@ -16,6 +16,13 @@ export async function checkFullscreen(page) {
     'src/plugins/transparent-player/style.css']) {
     await page.addStyleTag({ content: await readFile(file, 'utf8') });
   }
+  // In the app our sheet has the user origin and loses to the site's own
+  // resets. Reproduce that with defaults stronger than any plain rule.
+  await page.addStyleTag({ content: `
+    html:not(#a#b#c) .ytmd-fullscreen-ui :is(div, span, button, input) {
+      margin:0; padding:0; border:2px outset buttonborder; border-radius:0; background:buttonface; color:buttontext; appearance:auto;
+    }
+  ` });
   await page.evaluate(async () => {
     const { setupFullscreenPlayer } = await import('/src/providers/fullscreen-player.ts');
     const { setupVideoPresentation } = await import('/src/providers/video-presentation.ts');
@@ -135,6 +142,13 @@ export async function checkFullscreen(page) {
   assert.equal(await control('play').getAttribute('aria-label'), 'Lecture');
   await page.waitForTimeout(3000);
   await waitOpacity(ui, '1');
+  for (const name of ['shuffle', 'previous', 'play', 'next', 'repeat', 'close']) {
+    const style = await control(name).evaluate(el => {
+      const { appearance, borderTopWidth, borderRadius } = getComputedStyle(el);
+      return { appearance, borderTopWidth, borderRadius };
+    });
+    assert.deepEqual(style, { appearance: 'none', borderTopWidth: '0px', borderRadius: '50%' }, name);
+  }
   // No native (always white) tooltip: ours follow the Windows theme.
   assert.equal(await page.locator(`${ui} [title]`).count(), 0);
   await control('next').hover();

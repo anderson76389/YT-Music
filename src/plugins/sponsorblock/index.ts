@@ -75,12 +75,19 @@ export default createPlugin({
 
     const { apiURL, categories } = config;
 
+    let latestVideoId: string | undefined;
     ipc.on('peard:video-src-changed', async (data: GetPlayerResponse) => {
+      const videoId = data?.videoDetails?.videoId;
+      latestVideoId = videoId;
+      // Never apply the previous song's segments while the new ones load.
+      ipc.send('sponsorblock-skip', []);
+      if (!videoId) return;
       const segments = await fetchSegments(
         apiURL,
         categories,
-        data?.videoDetails?.videoId,
+        videoId,
       );
+      if (latestVideoId !== videoId) return;
       ipc.send('sponsorblock-skip', segments);
     });
   },

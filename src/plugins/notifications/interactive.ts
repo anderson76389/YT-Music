@@ -18,6 +18,7 @@ import { setTrayOnClick, setTrayOnDoubleClick } from '@/tray';
 import { mediaIcons } from '@/types/media-icons';
 
 import { notificationImage, secondsToMinutes, ToastStyles } from './utils';
+import { escapeXml } from './xml';
 
 import type { NotificationsPluginConfig } from './index';
 import type { BackendContext } from '@/types/contexts';
@@ -44,7 +45,7 @@ export default (
       icon = iconSrc;
     }
 
-    savedNotification = new Notification({
+    const notification = new Notification({
       title: songInfo.title || 'Playing',
       body: songInfo.artist,
       icon: iconSrc,
@@ -57,16 +58,26 @@ export default (
     });
 
     // To fix the notification not closing
-    setTimeout(() => savedNotification?.close(), 5000);
+    const timeout = setTimeout(() => notification.close(), 5000);
 
-    savedNotification.on('close', () => {
-      savedNotification = undefined;
+    // The previous toast can report its closure after this one is shown.
+    notification.on('close', () => {
+      clearTimeout(timeout);
+      if (savedNotification === notification) savedNotification = undefined;
     });
 
-    savedNotification.show();
+    savedNotification = notification;
+    notification.show();
   };
 
-  const getXml = (songInfo: SongInfo, iconSrc: string) => {
+  const getXml = (info: SongInfo, iconPath: string) => {
+    const songInfo: SongInfo = {
+      ...info,
+      title: escapeXml(info.title ?? ''),
+      artist: escapeXml(info.artist ?? ''),
+      album: info.album && escapeXml(info.album),
+    };
+    const iconSrc = escapeXml(iconPath);
     switch (config().toastStyle) {
       default:
       case ToastStyles.logo:

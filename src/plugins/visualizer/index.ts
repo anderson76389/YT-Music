@@ -189,14 +189,6 @@ export default createPlugin({
       if (!this.props.active || !this.props.audioContext || !this.props.audioSource) return;
       if (!config.enabled) return;
 
-      const video = document.querySelector<
-        HTMLVideoElement & { captureStream?: () => MediaStream }
-      >('video');
-      if (!video || typeof video.captureStream !== 'function') {
-        console.warn('[YT Music] Visualiseur : captureStream indisponible');
-        return;
-      }
-
       const visualizerContainer =
         document.querySelector<HTMLElement>('#player');
       if (!visualizerContainer) {
@@ -228,6 +220,10 @@ export default createPlugin({
       this.props.audioSource.connect(gainNode);
       this.props.gainNode = gainNode;
 
+      // The video's own capture stream can still be without any audio track.
+      const stream = this.props.audioContext.createMediaStreamDestination();
+      gainNode.connect(stream);
+
       let visualizerType: {
         new (...args: ConstructorParameters<typeof vudio>): Visualizer;
       } = vudio;
@@ -236,14 +232,22 @@ export default createPlugin({
       } else if (config.type === 'butterchurn') {
         visualizerType = butterchurn;
       }
-      this.props.visualizerInstance = new visualizerType(
-        this.props.audioContext,
-        this.props.audioSource,
-        canvas,
-        gainNode,
-        video.captureStream(),
-        config,
-      );
+      try {
+        this.props.visualizerInstance = new visualizerType(
+          this.props.audioContext,
+          this.props.audioSource,
+          canvas,
+          gainNode,
+          stream.stream,
+          config,
+        );
+      } catch (error) {
+        console.warn('[YT Music] Visualiseur indisponible :', config.type, error);
+        canvas.remove();
+        // Butterchurn needs WebGL, absent without hardware acceleration.
+        if (config.type === 'butterchurn') this.createVisualizer({ ...config, type: 'vudio' });
+        return;
+      }
 
       const resizeVisualizer = () => {
         if (!canvas.isConnected || !this.props.active) return;

@@ -20,6 +20,8 @@ class WaveVisualizer extends Visualizer {
     this.visualizer = new Wave(
       { context: audioContext, source: audioSource },
       canvas,
+      // Otherwise it also plays the source, bypassing the audio effects.
+      true,
     );
     for (const animation of config.wave.animations) {
       const TargetVisualizer =

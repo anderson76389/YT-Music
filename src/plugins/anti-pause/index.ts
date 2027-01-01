@@ -2,10 +2,11 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { ElectronBlocker } from '@ghostery/adblocker-electron';
-import { app, type BrowserWindow } from 'electron';
+import { app } from 'electron';
 
 import { hasRelevantMutation } from '@/providers/relevant-mutations';
 import { preserveNativeHistory } from '@/providers/history-network';
+import { disableRequestBlocker, enableRequestBlocker } from '@/providers/request-blockers';
 import { createPlugin } from '@/utils';
 
 import { processAdPlayback, restoreAdPlayback, type AdPlaybackSnapshot } from './ad-skip';
@@ -19,8 +20,6 @@ type VideoBinding = {
 type DocumentProperty = 'hidden' | 'visibilityState' | 'webkitVisibilityState';
 
 type AntiPauseBackendState = {
-  blocker?: ElectronBlocker;
-  blockerWindow?: BrowserWindow;
   running: boolean;
   generation: number;
 };
@@ -76,15 +75,12 @@ export default createPlugin<
   config: { enabled: true },
 
   backend: {
-    blocker: undefined as ElectronBlocker | undefined,
-    blockerWindow: undefined as BrowserWindow | undefined,
     running: false,
     generation: 0,
 
     async start({ window }) {
       this.running = true;
       const generation = ++this.generation;
-      this.blockerWindow = window;
 
       // Les filtres sont mis en cache localement, pas téléchargés à chaque
       // démarrage. Un réseau indisponible ne doit pas empêcher l'application.
@@ -109,8 +105,7 @@ export default createPlugin<
         // targeted CSS and the player observer below.
         blocker.onIsMutationObserverEnabled = async () => false;
         preserveNativeHistory(blocker);
-        blocker.enableBlockingInSession(window.webContents.session);
-        this.blocker = blocker;
+        enableRequestBlocker(window.webContents.session, 'anti-pause', blocker);
       } catch (error) {
         console.warn(
           '[Anti-Pause] Listes réseau indisponibles : saut DOM de secours actif.',
@@ -122,13 +117,7 @@ export default createPlugin<
     stop() {
       this.running = false;
       this.generation++;
-      if (this.blocker && this.blockerWindow) {
-        this.blocker.disableBlockingInSession(
-          this.blockerWindow.webContents.session,
-        );
-      }
-      this.blocker = undefined;
-      this.blockerWindow = undefined;
+      disableRequestBlocker('anti-pause');
     },
   },
 

@@ -62,7 +62,8 @@ export default createPlugin<
       const playlist =
         document.querySelector('ytmusic-playlist-shelf-renderer') ??
         document.querySelector(':nth-last-child(1 of ytmusic-shelf-renderer)');
-      if (!continuations || !playlist) {
+      const menuParent = document.querySelector('#action-buttons')?.parentElement;
+      if (!continuations || !playlist || !menuParent) {
         this.waiting = false;
         return;
       }
@@ -197,9 +198,7 @@ export default createPlugin<
           }
         }
       }
-      const menuParent =
-        document.querySelector('#action-buttons')?.parentElement;
-      if (menuParent && !document.querySelector('.like-menu')) {
+      if (!document.querySelector('.like-menu')) {
         const menu = document.createElement('div');
         menu.id = 'ytmd-album-action-buttons';
         menu.className =

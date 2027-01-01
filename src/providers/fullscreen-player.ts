@@ -6,14 +6,21 @@ export const CONTROLS_IDLE_MS = 2500;
 const ROOT_MARKER = 'data-ytmd-video-fullscreen';
 const CONTROLS_MARKER = 'data-ytmd-fullscreen-controls';
 
+/** The picture-in-picture plugin reuses the fullscreen player in a small
+ * window, with its own controls and its own way out. */
+function isMiniWindow(doc: Document): boolean {
+  return !!doc.querySelector('ytmusic-app-layout.pip');
+}
+
 /** YouTube Music keeps its own state, separate from the browser's. */
 export function isPlayerFullscreen(doc: Document): boolean {
+  if (isMiniWindow(doc)) return false;
   return doc.querySelector('ytmusic-player')?.getAttribute('player-ui-state') === 'FULLSCREEN' ||
     !!doc.querySelector('ytmusic-player-bar')?.hasAttribute('player-fullscreened');
 }
 
 export function isVideoFullscreen(doc: Document): boolean {
-  return !!doc.fullscreenElement || isPlayerFullscreen(doc);
+  return !isMiniWindow(doc) && (!!doc.fullscreenElement || isPlayerFullscreen(doc));
 }
 
 type Options = {

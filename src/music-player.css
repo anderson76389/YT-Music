@@ -454,6 +454,10 @@ html[data-ytmd-video-fullscreen]:not([data-ytmd-fullscreen-controls]) * {
   cursor: none !important;
 }
 .ytmd-fullscreen-ui {
+  /* Dark surfaces by default, light ones when Windows uses its light theme. */
+  --ytmd-surface: rgb(18 18 18 / 0.92);
+  --ytmd-surface-hover: rgb(48 48 48 / 0.95);
+  --ytmd-on-surface: #fff;
   position: fixed;
   inset: 0;
   z-index: 10000001;
@@ -472,7 +476,15 @@ html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui {
 html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui > * {
   pointer-events: auto;
 }
+@media (prefers-color-scheme: light) {
+  .ytmd-fullscreen-ui {
+    --ytmd-surface: rgb(255 255 255 / 0.95);
+    --ytmd-surface-hover: #ddd;
+    --ytmd-on-surface: #111;
+  }
+}
 .ytmd-fullscreen-ui button {
+  position: relative;
   display: grid;
   place-items: center;
   width: 44px;
@@ -486,6 +498,32 @@ html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui > * {
 }
 .ytmd-fullscreen-ui button:hover {
   background: rgb(255 255 255 / 0.16);
+}
+.ytmd-fullscreen-ui button::before {
+  content: attr(aria-label);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--ytmd-surface);
+  color: var(--ytmd-on-surface);
+  font: 500 12px Roboto, Arial, sans-serif;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+.ytmd-fullscreen-ui button:is(:hover, :focus-visible)::before {
+  opacity: 1;
+}
+.ytmd-fullscreen-ui .ytmd-fullscreen-close::before {
+  top: calc(100% + 8px);
+  right: 0;
+  bottom: auto;
+  left: auto;
+  transform: none;
 }
 .ytmd-fullscreen-ui :is(button, input):focus-visible {
   outline: 2px solid #fff;
@@ -502,10 +540,11 @@ html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui > * {
   /* Below the Windows caption buttons, which can remain in transparent mode. */
   top: 44px;
   right: 24px;
-  background: rgb(0 0 0 / 0.55);
+  background: var(--ytmd-surface);
+  color: var(--ytmd-on-surface);
 }
 .ytmd-fullscreen-ui .ytmd-fullscreen-close:hover {
-  background: rgb(60 60 60 / 0.9);
+  background: var(--ytmd-surface-hover);
 }
 .ytmd-fullscreen-bar {
   position: absolute;
@@ -531,14 +570,13 @@ html[data-ytmd-fullscreen-controls] .ytmd-fullscreen-ui > * {
 .ytmd-fullscreen-ui .ytmd-fullscreen-play {
   width: 56px;
   height: 56px;
-  background: #fff;
-  color: #111;
+  background: var(--ytmd-surface);
+  color: var(--ytmd-on-surface);
 }
 .ytmd-fullscreen-ui .ytmd-fullscreen-play:hover {
-  background: #ddd;
+  background: var(--ytmd-surface-hover);
 }
 .ytmd-fullscreen-ui :is(.ytmd-fullscreen-shuffle, .ytmd-fullscreen-repeat) {
-  position: relative;
   color: rgb(255 255 255 / 0.65);
 }
 .ytmd-fullscreen-ui button[aria-pressed='true'] {

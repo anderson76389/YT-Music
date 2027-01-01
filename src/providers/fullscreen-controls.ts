@@ -79,7 +79,7 @@ export function createFullscreenControls(doc: Document, onExit: () => void) {
   const button = (name: string, label: string, icon: string, action: () => void) => {
     const node = element('button', `ytmd-fullscreen-${name}`);
     node.type = 'button';
-    node.title = label;
+    // Styled from this label: a native title is always drawn white by Windows.
     node.setAttribute('aria-label', label);
     // The page policy forbids innerHTML.
     const svg = doc.createElementNS(SVG, 'svg');
@@ -100,9 +100,7 @@ export function createFullscreenControls(doc: Document, onExit: () => void) {
     return node;
   };
   const label = (node: HTMLElement, text: string) => {
-    if (node.title === text) return;
-    node.title = text;
-    node.setAttribute('aria-label', text);
+    if (node.getAttribute('aria-label') !== text) node.setAttribute('aria-label', text);
   };
 
   const root = element('div', 'ytmd-fullscreen-ui');
